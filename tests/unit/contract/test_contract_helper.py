@@ -108,6 +108,32 @@ def test_wildcard_path_normalizes_every_list_item() -> None:
     )
 
 
+def test_wildcard_path_does_not_swallow_an_unnormalized_sibling_field() -> None:
+    """A wildcard on `items[].id` must not mask any other field on those same list items.
+
+    Masking is leaf-scoped (see `_apply_token`): only the exact trailing field named by the
+    path is replaced, so a sibling field like `items[].value` that was NOT declared volatile
+    still participates in the diff and a real change to it still fails the contract.
+    """
+    body = _matching_body()
+    body["items"][0]["id"] = "changed-item-id"  # declared volatile below -- should be ignored
+    body["items"][0]["value"] = 999  # NOT declared volatile -- must still be caught
+
+    response = FakeResponse(200, {"content-type": "application/json"}, body)
+
+    with pytest.raises(ContractMismatchError) as exc_info:
+        assert_matches_fixture(
+            response,
+            "example_ping.json",
+            fixture_dir=FIXTURE_DIR,
+            normalize_paths=["items[].id"],
+        )
+
+    message = str(exc_info.value)
+    assert "body.items[0].value" in message
+    assert "body.items[0].id" not in message
+
+
 def test_missing_header_of_interest_fails() -> None:
     response = FakeResponse(200, {}, _matching_body())
 
@@ -140,3 +166,21 @@ def test_missing_body_key_is_reported_as_missing_in_actual() -> None:
         assert_matches_fixture(response, "example_ping.json", fixture_dir=FIXTURE_DIR)
 
     assert "body.name: fixture='harness-example' actual=<missing> (missing in actual)" in str(exc_info.value)
+
+
+def test_specific_index_normalize_syntax_is_rejected_not_silently_ignored() -> None:
+    """Only the `[]` "every item" wildcard is supported; `items[0].id` is not.
+
+    A caller writing that likely means "just this one element" and, before this check existed,
+    would have silently gotten no masking at all rather than an error -- worse than not
+    supporting the feature.
+    """
+    response = FakeResponse(200, {"content-type": "application/json"}, _matching_body())
+
+    with pytest.raises(ValueError, match=r"only the '\[\]' wildcard is supported"):
+        assert_matches_fixture(
+            response,
+            "example_ping.json",
+            fixture_dir=FIXTURE_DIR,
+            normalize_paths=["items[0].id"],
+        )

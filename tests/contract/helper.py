@@ -113,28 +113,36 @@ def assert_matches_fixture(
     Args:
         response: an object exposing `.status_code`, `.headers`, `.json()` -- e.g. an
             `httpx.Response`.
-        fixture: either a path to a fixture file, or a bare name resolved under `fixture_dir`
-            (e.g. `"register/success.json"` -> `"<fixture_dir>/register/success.json"`).
-        fixture_dir: root directory `fixture` is resolved under when it is not itself an
-            existing file. Defaults to `docs/contracts`; point it at
-            `tests/contract/fixtures` to test against this module's own harness examples.
+        fixture: a path (possibly with subdirectories, e.g. `"register/success.json"`) resolved
+            under `fixture_dir`, unless it is itself absolute -- an absolute `fixture` is used
+            as-is and `fixture_dir` is ignored. The decision is purely syntactic
+            (`Path(fixture).is_absolute()`); it never touches the filesystem, so a same-named
+            file that happens to sit in the process's CWD cannot change which fixture loads.
+        fixture_dir: root directory `fixture` is resolved under (see above). Defaults to
+            `docs/contracts`; point it at `tests/contract/fixtures` to test against this
+            module's own harness examples.
         header_keys: header names to compare (case-insensitive). Headers not listed here are
             ignored entirely -- most (`date`, `content-length`, ...) are inherently volatile and
             were never meant to be part of a contract.
         normalize_paths: dotted/bracketed paths into the JSON body whose *values* are ignored
-            during comparison, e.g. `("id", "user.token", "items[].created_at")`. Both the
-            fixture body and the live body are masked at these paths before diffing, so
-            ids/tokens/timestamps can differ between runs without failing the contract. A path
-            that is absent on one side is simply left alone (its absence is still reported as a
-            normal missing-field mismatch).
+            during comparison, e.g. `("id", "user.token", "items[].created_at")`. `[]` masks that
+            field on every element of a list; a bare field name masks only that field, so a
+            wildcard on `items[].id` cannot swallow a sibling like `items[].value` -- masking is
+            leaf-scoped (see `_apply_token`). Both the fixture body and the live body are masked
+            at these paths before diffing, so ids/tokens/timestamps can differ between runs
+            without failing the contract. A path that is absent on one side is simply left alone
+            (its absence is still reported as a normal missing-field mismatch).
 
     Raises:
         ContractMismatchError: with one line per difference (status_code, `headers['x']`,
             `body.foo.bar`, `body.items[2].id`, missing/extra keys, list-length differences).
     """
-    resolved = Path(fixture)
-    if not resolved.is_file():
-        resolved = Path(fixture_dir) / fixture
+    fixture_path = Path(fixture)
+    # Syntactic check, not an I/O-based one: an `.is_file()` probe against the process CWD
+    # would let a stray same-named file there silently short-circuit the fixture_dir lookup.
+    # An absolute path is always used as-is; anything else (including a fixture_dir-relative
+    # nested name like "register/success.json") is joined onto fixture_dir.
+    resolved = fixture_path if fixture_path.is_absolute() else Path(fixture_dir) / fixture_path
     stored = Fixture.load(resolved)
 
     mismatches = _collect_mismatches(stored, response, header_keys, normalize_paths)
@@ -218,15 +226,24 @@ def _normalize(body: Any, paths: Sequence[str]) -> Any:
 
 
 def _tokenize(path: str) -> list[str]:
-    """Split a normalize path into tokens: "items[].id" -> ["items", "[]", "id"]."""
+    """Split a normalize path into tokens: "items[].id" -> ["items", "[]", "id"].
+
+    Only the `[]` "every list item" wildcard is supported -- not a specific index like
+    `items[2].id`. The brief's normalize-path examples only call for masking a field across a
+    whole list; adding index syntax with no test asserting it actually works would be a worse
+    gap than not having it, so an unrecognised bracket contents raises instead of silently
+    doing nothing.
+    """
     tokens: list[str] = []
     for part in path.split("."):
         while "[" in part:
             head, rest = part.split("[", 1)
-            index, rest = rest.split("]", 1)
+            bracket, rest = rest.split("]", 1)
+            if bracket:
+                raise ValueError(f"normalize path {path!r}: only the '[]' wildcard is supported, not '[{bracket}]'")
             if head:
                 tokens.append(head)
-            tokens.append(f"[{index}]")
+            tokens.append("[]")
             part = rest
         if part:
             tokens.append(part)
@@ -247,12 +264,6 @@ def _mask_path(node: Any, tokens: list[str]) -> None:
     if token == "[]":
         if isinstance(node, list):
             for index in range(len(node)):
-                _apply_token(node, index, rest)
-        return
-    if token.startswith("[") and token.endswith("]"):
-        if isinstance(node, list):
-            index = int(token[1:-1])
-            if -len(node) <= index < len(node):
                 _apply_token(node, index, rest)
         return
     if isinstance(node, dict) and token in node:

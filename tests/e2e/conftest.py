@@ -32,7 +32,13 @@ DEFAULT_DM_BASE_URL = "http://localhost:5051"
 # ready" means the same thing here as it does to Docker.
 READINESS_PATH = "/docs"
 
-DEFAULT_READY_TIMEOUT_SECONDS = 60.0
+# A measured cold start of the full 14-service compose stack (docker compose down -v; up -d;
+# time to `api` healthy) took ~90s, dominated by kafka/opensearch/opensearch-dashboards
+# health-starting periods (see docker-compose.yml review and the P1-4 report). 180s is a ~2x
+# margin on that measurement -- enough that the natural workflow of `docker compose up -d`
+# immediately followed by `pytest tests/e2e -m e2e` (no manual pre-polling) waits out a real
+# cold start instead of misreporting it as a broken dependency.
+DEFAULT_READY_TIMEOUT_SECONDS = 180.0
 DEFAULT_READY_POLL_INTERVAL_SECONDS = 1.0
 
 
@@ -60,9 +66,9 @@ def e2e_stack_ready(sandbox_base_url: str, dm_base_url: str) -> Iterator[None]:
     The app is fail-fast: if Kafka/Postgres/Redis/ClickHouse was not reachable at boot, `api`
     raises `SystemExit` and the container is simply gone. Without this fixture, a test hitting
     that state would see a bare `ConnectionRefused`, which tells a developer nothing about
-    *why*. This fixture instead polls up to `E2E_READY_TIMEOUT` seconds (default
-    60s) and, on timeout, raises a failure naming exactly which surface(s) were unreachable and
-    the last error seen for each.
+    *why*. This fixture instead polls up to `E2E_READY_TIMEOUT` seconds (default 180s --
+    ~2x a measured ~90s cold start of the full compose stack) and, on timeout, raises a
+    failure naming exactly which surface(s) were unreachable and the last error seen for each.
     """
     timeout = _env_float("E2E_READY_TIMEOUT", DEFAULT_READY_TIMEOUT_SECONDS)
     interval = _env_float("E2E_READY_POLL_INTERVAL", DEFAULT_READY_POLL_INTERVAL_SECONDS)
