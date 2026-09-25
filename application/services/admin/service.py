@@ -3,12 +3,19 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Optional
 
+from application.di.types import NotSingletonClient
 from application.logger import LOGGER
 from application.services.admin.repository.admin_repository import AdminRepository
 
 
 @dataclasses.dataclass
-class AdminService:
+class AdminService(NotSingletonClient):
+    """`NotSingletonClient` so `DI.resolve`/`DI.inject` can build this from route type hints.
+
+    See `UsersService` for why `@dataclass` composes cleanly with `NotSingletonClient` (no
+    conflicting fields on the base class).
+    """
+
     admin_repository: AdminRepository
 
     async def create_readonly_user(

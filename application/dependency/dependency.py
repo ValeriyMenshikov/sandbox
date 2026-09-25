@@ -14,7 +14,6 @@ from application.clients.http.dm_api_account.apis.login_api import LoginApi
 from application.clients.http.dm_api_forum.apis.comment_api import CommentApi
 from application.clients.http.dm_api_forum.apis.forum_api import ForumApi
 from application.clients.http.dm_api_forum.apis.topic_api import TopicApi
-from application.clients.http.mailhog.apis.mailhog_api import MailhogApi
 from application.clients.smtp.client import MailClient, mail_client
 from application.data_access.ch.access import get_ch_client, get_ch_connection
 from application.data_access.pg.access import get_repository
@@ -22,13 +21,8 @@ from application.data_access.redis.access import get_redis_connection
 from application.services.accountv2.repository.account_cache import AccountCache
 from application.services.accountv2.repository.account_repository import AccountRepository
 from application.services.accountv2.service import AccountService
-from application.services.admin.repository.admin_repository import AdminRepository
-from application.services.admin.service import AdminService
 from application.services.register.repository.register_analytics import RegisterAnalytics
 from application.services.register.service import RegisterService
-from application.services.users.repository.users_cache import UsersCache
-from application.services.users.repository.users_repository import UsersRepository
-from application.services.users.service import UsersService
 from application.settings import Settings
 
 
@@ -51,12 +45,6 @@ async def get_http_login_api(
 # Алиасы для старого API
 get_account_api = get_http_account_api
 get_login_api = get_http_login_api
-
-
-async def get_mailhog_api(
-    settings: Settings = Depends(get_settings),  # noqa: B008
-) -> MailhogApi:
-    return MailhogApi(Configuration(host=settings.HTTP_MAILHOG, disable_log=settings.DISABLE_LOG))
 
 
 async def get_http_forum_api(
@@ -136,32 +124,6 @@ async def get_register_service(
 ) -> RegisterService:
     return RegisterService(
         account_api=account_api, register_analytics=register_analytics, kafka_producer=kafka_producer
-    )
-
-
-async def get_users_cache(
-    redis_session: Annotated[Redis, Depends(get_redis_connection)],  # noqa: B008
-) -> UsersCache:
-    return UsersCache(
-        redis=redis_session,
-    )
-
-
-async def get_users_service(
-    users_repository: UsersRepository = Depends(get_repository(UsersRepository)),  # noqa: B008
-    users_cache: UsersCache = Depends(get_users_cache),  # noqa: B008
-) -> UsersService:
-    return UsersService(
-        users_repository=users_repository,
-        users_cache=users_cache,
-    )
-
-
-async def get_admin_service(
-    admin_repository: AdminRepository = Depends(get_repository(AdminRepository)),  # noqa: B008
-) -> AdminService:
-    return AdminService(
-        admin_repository=admin_repository,
     )
 
 

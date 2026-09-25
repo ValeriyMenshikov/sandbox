@@ -1,6 +1,6 @@
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, FastAPI
 
-from application.dependency.dependency import get_users_service
+from application.dependency.fastapi_di import fastapi_inject
 from application.services.users.schema import UsersSchema
 from application.services.users.service import UsersService
 from application.utils import service_error_handler
@@ -15,10 +15,11 @@ router = APIRouter(prefix="/users", tags=["User"])
     description="Метод для получения списка пользователей.",
     response_model_exclude_none=True,
 )
+@fastapi_inject
 async def get_users(
+    users_service: UsersService,
     limit: int = 10,
     offset: int = 0,
-    users_service: UsersService = Depends(get_users_service),  # noqa: B008
 ) -> UsersSchema:
     async with service_error_handler():
         return await users_service.get_users(limit=limit, offset=offset)
@@ -30,11 +31,12 @@ async def get_users(
     description="Метод для поиска пользователей.",
     response_model_exclude_none=True,
 )
+@fastapi_inject
 async def search_users(
     search: str,
+    users_service: UsersService,
     limit: int = 10,
     offset: int = 0,
-    users_service: UsersService = Depends(get_users_service),  # noqa: B008
 ) -> UsersSchema:
     async with service_error_handler():
         return await users_service.search_users(search=search, limit=limit, offset=offset)

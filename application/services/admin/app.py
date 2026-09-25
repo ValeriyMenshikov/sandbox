@@ -1,9 +1,9 @@
 import uuid
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, status
+from fastapi import APIRouter, FastAPI, HTTPException, status
 
-from application.dependency.dependency import get_admin_service
+from application.dependency.fastapi_di import fastapi_inject
 from application.logger import LOGGER
 from application.services.admin.schema import (
     CreateReadOnlyUserRequest,
@@ -31,9 +31,10 @@ router = APIRouter(
     response_model=CreateReadOnlyUserResponse,
     status_code=status.HTTP_201_CREATED,
 )
+@fastapi_inject
 async def create_readonly_user(
     request: CreateReadOnlyUserRequest,
-    admin_service: AdminService = Depends(get_admin_service),  # noqa: B008
+    admin_service: AdminService,
 ) -> CreateReadOnlyUserResponse:
     r"""
     Создает пользователя PostgreSQL с правами только на чтение и сроком действия.
@@ -71,9 +72,10 @@ async def create_readonly_user(
     response_model=RevokeUserAccessResponse,
     status_code=status.HTTP_200_OK,
 )
+@fastapi_inject
 async def revoke_user_access(
     username: str,
-    admin_service: AdminService = Depends(get_admin_service),  # noqa: B008
+    admin_service: AdminService,
 ) -> RevokeUserAccessResponse:
     """
     Отзывает доступ у пользователя PostgreSQL.
@@ -92,9 +94,10 @@ async def revoke_user_access(
     response_model=UserExpirationResponse,
     status_code=status.HTTP_200_OK,
 )
+@fastapi_inject
 async def get_user_expiration_date(
     username: str,
-    admin_service: AdminService = Depends(get_admin_service),  # noqa: B008
+    admin_service: AdminService,
 ) -> UserExpirationResponse:
     """
     Получает дату истечения прав пользователя PostgreSQL.
@@ -122,10 +125,11 @@ async def get_user_expiration_date(
     response_model=ExtendUserAccessResponse,
     status_code=status.HTTP_200_OK,
 )
+@fastapi_inject
 async def extend_user_access(
     username: str,
     request: ExtendUserAccessRequest,
-    admin_service: AdminService = Depends(get_admin_service),  # noqa: B008
+    admin_service: AdminService,
 ) -> ExtendUserAccessResponse:
     """
     Продлевает срок действия прав пользователя PostgreSQL.
@@ -159,9 +163,10 @@ async def extend_user_access(
     response_model=UpsertForumModeratorResponse,
     status_code=status.HTTP_201_CREATED,
 )
+@fastapi_inject
 async def upsert_forum_moderator(
     request: UpsertForumModeratorRequest,
-    admin_service: AdminService = Depends(get_admin_service),  # noqa: B008
+    admin_service: AdminService,
 ) -> UpsertForumModeratorResponse:
     async with service_error_handler():
         await admin_service.upsert_forum_moderator(
@@ -183,9 +188,10 @@ async def upsert_forum_moderator(
     response_model=GetForumModeratorResponse,
     status_code=status.HTTP_200_OK,
 )
+@fastapi_inject
 async def get_forum_moderator(
     forum_moderator_id: uuid.UUID,
-    admin_service: AdminService = Depends(get_admin_service),  # noqa: B008
+    admin_service: AdminService,
 ) -> GetForumModeratorResponse:
     async with service_error_handler():
         data = await admin_service.get_forum_moderator(forum_moderator_id=forum_moderator_id)

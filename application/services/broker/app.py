@@ -1,10 +1,8 @@
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, FastAPI
 from starlette.responses import JSONResponse
 
 from application.clients.brokers.kafka.producer import KafkaProducer
-from application.dependency.dependency import get_kafka_producer
+from application.dependency.fastapi_di import fastapi_inject
 
 app = FastAPI(title="Broker API")
 
@@ -17,10 +15,11 @@ kafka_router = APIRouter(
 @kafka_router.post(
     path="/send-message",
 )
+@fastapi_inject
 async def kafka_send_message(
     topic: str,
     message: dict,
-    kafka_producer: Annotated[KafkaProducer, Depends(get_kafka_producer)],
+    kafka_producer: KafkaProducer,
 ) -> JSONResponse:
     await kafka_producer.send(topic, message)
     return JSONResponse(status_code=201, content={"message": "Message has been sent"})
