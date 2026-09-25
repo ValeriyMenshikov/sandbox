@@ -100,6 +100,56 @@ def test_fastapi_inject_produces_a_signature_fastapi_can_build_routes_from() -> 
     assert response.json() == {"other": 5, "marker": "resolved"}
 
 
+def test_fastapi_inject_survives_pep563_annotations_with_pydantic_body_and_uuid_param() -> None:
+    """Regression for review finding "Important 1".
+
+    `functools.partial` has no `__globals__`, and plain `functools.update_wrapper` does not
+    copy one onto it; FastAPI resolves string annotations (what every annotation in a
+    `from __future__ import annotations` / PEP 563 module actually is) via
+    `getattr(call, "__globals__", {})`. Against a bare partial that is always `{}`, so a
+    Pydantic-model or `uuid.UUID`-typed param in a PEP-563 route module used to fail with a
+    `pydantic.PydanticUserError` about an unresolved `ForwardRef` the moment it was registered
+    on a real `FastAPI()` app -- this is a real module (`tests/unit/di/_fixtures/pep563_route.py`),
+    not a function with a faked string annotation, because PEP 563 is a per-module directive.
+    """
+    from tests.unit.di._fixtures import pep563_route
+
+    client = TestClient(pep563_route.app)
+    item_id = "11111111-1111-1111-1111-111111111111"
+
+    response = client.post(f"/pep563/{item_id}", json={"name": "widget"})
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"name": "widget"}
+
+
+def test_fastapi_inject_narrowed_signature_survives_a_pre_existing_dunder_dict_entry() -> None:
+    """Regression for review finding "Important 2".
+
+    `functools.update_wrapper`'s default `updated=("__dict__",)` merges `func.__dict__` onto
+    the partial's `__dict__`. If `func` itself already carries a `__signature__` entry in its
+    own `__dict__` -- as if some other decorator had been stacked *underneath*
+    `@fastapi_inject` and stashed one there (e.g. via `functools.wraps`) -- that merge used to
+    silently clobber the narrowed `__signature__` this shim computes, re-exposing the
+    DI-resolved parameter to FastAPI and reproducing the exact `FastAPIError`/
+    `PydanticUserError` this shim exists to prevent. `fastapi_inject` now passes `updated=()`
+    to `update_wrapper`, so this must hold regardless of what `func.__dict__` already contains.
+    """
+
+    def handler(dep: _Dep, other: int = 1) -> None:
+        pass
+
+    # Simulate a decorator stacked under `@fastapi_inject` that already populated
+    # `handler.__dict__["__signature__"]` with something unrelated (and, notably, one that
+    # still exposes `dep` -- exactly what must not win).
+    handler.__signature__ = inspect.signature(handler)  # type: ignore[attr-defined]
+    assert "__signature__" in handler.__dict__
+
+    wrapped = fastapi_inject(handler)
+
+    assert list(inspect.signature(wrapped).parameters) == ["other"]
+
+
 def test_di_inject_raises_after_connect_still_applies_through_the_shim() -> None:
     """`fastapi_inject` must not swallow `DI.inject`'s `ConnectError` behaviour.
 
