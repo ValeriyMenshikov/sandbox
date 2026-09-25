@@ -39,6 +39,13 @@ orjson = "^3.10.10"
 aiokafka = "^0.12.0"
 loguru = "^0.7.3"
 restcodegen = "^1.1.1"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^9.1.1"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
 [tool.ruff]
 line-length = 120
 extend-exclude = [
