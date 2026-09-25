@@ -1,23 +1,183 @@
-version: '3.9'
-
 services:
-  app:
+  # ---------------------------------------------------------------------
+  # api — single FastAPI app. Ports 5051 (dm HTTP surface) and 8085
+  # (sandbox HTTP surface) are published for the SAME container/port 8085:
+  # one app, both surfaces mounted as sub-apps (see application/__init__.py
+  # APP_MAP), so both old dm URLs and sandbox URLs hit it automatically.
+  # Frontend (5050), gRPC search+reflection (5052) and gRPC account (5055)
+  # are not mapped: those surfaces don't exist yet (Фаза 7, Фаза 5, Фаза 6
+  # of docs/superpowers/plans/2026-09-25-unified-sandbox-master-plan.md).
+  # ---------------------------------------------------------------------
+  api:
     container_name: 'sandbox'
     build: .
-    networks:
-      - default
-      - dm-full-app
+    ports:
+      - '8085:8085'   # sandbox surface
+      - '5051:8085'   # dm surface — same container/port as sandbox surface
+      - '50051:50051' # gRPC sandbox
     environment:
       - KAFKA_URL=kafka:19092
-    ports:
-      - '8085:8085'
-      - '50051:50051'
+      - DB_HOST=postgres
+      - CH_HOST=clickhouse
+      - SMTP_HOST=mailhog
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8085/docs', timeout=3)\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
     depends_on:
-      - cache
-      - clickhouse
-      - zookeeper
-      - kafka
-      - akhq
+      migration:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------------
+  # migration — one-shot job, adapted from dm's DM/docker-compose.yml
+  # `migration` service pattern (run infra migrations before `api` starts,
+  # gated on `service_completed_successfully`). Unlike dm's version this
+  # does NOT build the C# API image (that's the application being
+  # replaced) — it reuses our own `api` image and only runs the Python
+  # migration scripts already checked into migrations/.
+  #
+  # migrations/ch/01_create_tables.py creates the `sandbox` ClickHouse
+  # database + `user_registration_events` table used by register analytics.
+  # migrations/pg/ is currently an EMPTY package — PG migrations (users,
+  # activation/reset tokens) are Фаза 2 work, see
+  # docs/superpowers/plans/2026-09-25-unified-sandbox-master-plan.md:208.
+  # This service already depends on postgres being healthy so Фаза 2 can
+  # drop a pg migration runner in here without touching docker-compose.yml
+  # again.
+  # ---------------------------------------------------------------------
+  migration:
+    container_name: 'sandbox-migration'
+    build: .
+    command: ["poetry", "run", "python", "migrations/ch/01_create_tables.py"]
+    environment:
+      - PYTHONPATH=/app
+      - CH_HOST=clickhouse
+    volumes:
+      - ./migrations:/app/migrations:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------------
+  # Consumer placeholders — application/consumers/{mail,search_indexer,
+  # notifications,kafka_register}.py do not exist yet. Declaring them here
+  # (with `profiles: [consumers]`) makes the target topology visible and
+  # documented without starting them: services outside the active profile
+  # set are skipped entirely by `docker compose up`, so a missing module
+  # can't crash-loop a cold start. Run with
+  # `docker compose --profile consumers up` once each entrypoint exists.
+  # ---------------------------------------------------------------------
+  consumer-mail:
+    container_name: 'sandbox-consumer-mail'
+    build: .
+    profiles: ["consumers"]
+    command: ["poetry", "run", "python", "-m", "application.consumers.mail"]
+    environment:
+      - SMTP_HOST=mailhog
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      mailhog:
+        condition: service_started
+    # Implemented in Фаза 2 (master-plan.md:208): RMQ → consumers/mail.py → mailhog.
+
+  consumer-kafka-register:
+    container_name: 'sandbox-consumer-kafka-register'
+    build: .
+    profiles: ["consumers"]
+    command: ["poetry", "run", "python", "-m", "application.consumers.kafka_register"]
+    environment:
+      - KAFKA_URL=kafka:19092
+      - DB_HOST=postgres
+      - CH_HOST=clickhouse
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    # Implemented in Фаза 2 (master-plan.md:208). Today this consumer still
+    # runs as an asyncio task inside the `api` lifespan (application/main.py) —
+    # do not start both at once once this is implemented.
+
+  consumer-search-indexer:
+    container_name: 'sandbox-consumer-search-indexer'
+    build: .
+    profiles: ["consumers"]
+    command: ["poetry", "run", "python", "-m", "application.consumers.search_indexer"]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+    # Implemented in Фаза 5 (master-plan.md:229): RMQ → OpenSearch.
+
+  consumer-notifications:
+    container_name: 'sandbox-consumer-notifications'
+    build: .
+    profiles: ["consumers"]
+    command: ["poetry", "run", "python", "-m", "application.consumers.notifications"]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+    # Implemented in Фаза 7 (master-plan.md:241): RMQ → Mongo.
+
+  # ---------------------------------------------------------------------
+  # Infrastructure — full table from the master plan / frozen port
+  # contract. PG config lifted from dm's DM/docker-compose.yml `postgres`
+  # service (pg_hba copied verbatim from dm/DM/postgres/pg_hba.conf);
+  # mongo/rabbitmq/opensearch/opensearch-dashboards/mailhog/minio/jaeger
+  # lifted the same way. No external `dm-full-app` network anymore —
+  # everything talks over the default compose network.
+  # ---------------------------------------------------------------------
+  postgres:
+    container_name: 'sandbox-postgres'
+    image: 'postgres:16.0'
+    restart: unless-stopped
+    command: ["postgres", "-c", "hba_file=/etc/postgresql/pg_hba.conf"]
+    ports:
+      - '5432:5432'
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: QAZWSX_EDC_2026
+      POSTGRES_DB: dm3.5
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    healthcheck:
+      # pg_isready checks the server is actually accepting connections
+      # (handshake-level), not just that the process is running.
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dm3.5"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mongo:
+    container_name: 'sandbox-mongo'
+    image: 'mongo:latest'
+    ports:
+      - '27017:27017'
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      # A real admin ping round-trip, not just "process started".
+      test: ["CMD-SHELL", "mongosh --quiet --eval 'db.adminCommand(\"ping\")'"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   cache:
     container_name: 'redis-sandbox'
@@ -25,6 +185,11 @@ services:
     restart: always
     ports:
       - '6379:6379'
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   clickhouse:
     image: yandex/clickhouse-server
@@ -37,6 +202,12 @@ services:
       - clickhouse_data:/var/lib/clickhouse
       - ./config:/etc/clickhouse-server/config
       - ./users:/etc/clickhouse-server/users
+    healthcheck:
+      # Runs a real query through clickhouse-client, not just a port probe.
+      test: ["CMD", "clickhouse-client", "--query", "SELECT 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   zookeeper:
     platform: linux/x86_64
@@ -49,6 +220,18 @@ services:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_SERVER_ID: 1
       ZOOKEEPER_SERVERS: zoo1:2888:3888
+    healthcheck:
+      # `ruok` is not in cp-zookeeper 7.3.2's default 4lw whitelist (only
+      # `srvr` is, and this image's zookeeper.properties.template has no
+      # env var to change that whitelist) and answers "not executed
+      # because it is not in the whitelist" instead of `imok` — verified
+      # against the running container. `srvr` IS whitelisted by default and
+      # only returns server stats (including `Mode: standalone`) once ZK is
+      # actually serving, so it's an equally real readiness check.
+      test: ["CMD-SHELL", "echo srvr | nc -w 2 localhost 2181 | grep -q 'Mode:'"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   kafka:
     platform: linux/x86_64
@@ -76,7 +259,16 @@ services:
       KAFKA_AUTHORIZER_CLASS_NAME: kafka.security.authorizer.AclAuthorizer
       KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND: "true"
     depends_on:
-      - zookeeper
+      zookeeper:
+        condition: service_healthy
+    healthcheck:
+      # Asks the broker for its supported API versions over the real
+      # protocol — only succeeds once the broker is actually serving.
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
 
   akhq:
     platform: linux/x86_64
@@ -93,7 +285,104 @@ services:
                 bootstrap.servers: "kafka:19092"
                 security.protocol: PLAINTEXT
     depends_on:
-      - kafka
+      kafka:
+        condition: service_healthy
+
+  rabbitmq:
+    container_name: 'sandbox-rabbitmq'
+    image: 'rabbitmq:3-management'
+    hostname: 'sandbox-rabbitmq'
+    ports:
+      - '15672:15672'
+      - '5672:5672'
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  opensearch:
+    container_name: 'sandbox-opensearch'
+    image: 'opensearchproject/opensearch:2'
+    ports:
+      - '9200:9200'
+      - '9600:9600'
+    environment:
+      discovery.type: 'single-node'
+      plugins.security.disabled: 'true'
+      OPENSEARCH_INITIAL_ADMIN_PASSWORD: 'Qv7!rN9#tL2$'
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  opensearch-dashboards:
+    image: opensearchproject/opensearch-dashboards:2
+    container_name: 'sandbox-opensearch-dashboards'
+    ports:
+      - '5601:5601'
+    environment:
+      OPENSEARCH_HOSTS: '["http://opensearch:9200"]'
+      DISABLE_SECURITY_DASHBOARDS_PLUGIN: 'true'
+    depends_on:
+      opensearch:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:5601/api/status || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  mailhog:
+    container_name: 'sandbox-mailhog'
+    image: 'mailhog/mailhog'
+    ports:
+      - '1025:1025'
+      - '5025:8025'
+
+  minio:
+    # quay.io/minio/minio and docker.io/minio/minio both now require a
+    # MinIO account login to pull any tag (MinIO gated their registry after
+    # this compose was drafted from dm's version, which still references
+    # quay.io/minio/minio). bitnamilegacy/minio is the freely-pullable
+    # equivalent (same `minio server` binary, same MINIO_ROOT_USER/
+    # MINIO_ROOT_PASSWORD env vars, ports 9000/9001) — verified by pulling
+    # and inspecting it during this task.
+    container_name: 'sandbox-minio'
+    image: 'bitnamilegacy/minio:2025.7.23-debian-12-r5'
+    ports:
+      - '9000:9000'
+      - '9001:9001'
+    environment:
+      MINIO_ROOT_USER: 'minio'
+      MINIO_ROOT_PASSWORD: 'miniokey'
+      MINIO_REGION: 'us-east-1'
+    volumes:
+      - minio_data:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  jaeger:
+    container_name: 'sandbox-jaeger'
+    image: jaegertracing/all-in-one:1.6
+    ports:
+      - '5775:5775/udp'
+      - '6831:6831/udp'
+      - '6832:6832/udp'
+      - '5778:5778'
+      - '16686:16686'
+      - '14268:14268'
+      - '9411:9411'
+    environment:
+      COLLECTOR_ZIPKIN_HTTP_PORT: 9411
 
 volumes:
   clickhouse_data:
@@ -101,7 +390,7 @@ volumes:
     driver: local
   kafka_data:
     driver: local
-
-networks:
-  dm-full-app:
-    external: true
+  postgres_data:
+  mongo_data:
+  opensearch_data:
+  minio_data:
