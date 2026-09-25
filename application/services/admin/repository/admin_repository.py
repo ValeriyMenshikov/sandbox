@@ -30,20 +30,24 @@ class AdminRepository(BaseRepository):
             Exception: Если не удалось создать пользователя или назначить права
         """
         try:
-            # Экранируем имя пользователя для безопасного использования в SQL (используется как
-            # идентификатор, поэтому не может быть передано через bind-параметр)
+            # CREATE USER is a PostgreSQL *utility* statement: its grammar requires string
+            # literals after PASSWORD/VALID UNTIL and cannot take bind parameters at all (and
+            # asyncpg always uses the extended query protocol, so nothing gets inlined for us).
+            # username/password are therefore interpolated as literals. The real guard against
+            # injection is the CreateReadOnlyUserRequest validator, which rejects any username or
+            # password containing a quote or backslash with a 422 before we ever get here; the
+            # ''-doubling below is defence in depth only.
             safe_username = username.replace("'", "''")
+            safe_password = password.replace("'", "''")
 
             # Форматируем дату истечения в формате PostgreSQL
             expiration_date_str = expiration_date.strftime("%Y-%m-%d %H:%M:%S")
 
-            # Создаем пользователя. Пароль и дата истечения передаются как bind-параметры
-            # (значения, а не идентификаторы), что и укорачивает строку ниже лимита, и
-            # устраняет риск SQL-инъекции через пароль.
+            # Создаем пользователя
             await self.execute(
-                text(f'CREATE USER "{safe_username}" WITH PASSWORD :password VALID UNTIL :expiration_date').bindparams(
-                    bindparam("password", value=password),
-                    bindparam("expiration_date", value=expiration_date_str),
+                text(
+                    f"CREATE USER \"{safe_username}\" WITH PASSWORD '{safe_password}' "
+                    f"VALID UNTIL '{expiration_date_str}'"
                 )
             )
 

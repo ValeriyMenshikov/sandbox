@@ -35,8 +35,13 @@ async def create_readonly_user(
     request: CreateReadOnlyUserRequest,
     admin_service: AdminService = Depends(get_admin_service),  # noqa: B008
 ) -> CreateReadOnlyUserResponse:
-    """
+    r"""
     Создает пользователя PostgreSQL с правами только на чтение и сроком действия.
+
+    `username`/`password` must not contain a single quote ('), double quote ("), or backslash
+    (\): `CREATE USER` is a PostgreSQL utility statement and cannot use bind parameters, so these
+    values are interpolated as SQL string literals. Values containing those characters are
+    rejected with 422 (see `CreateReadOnlyUserRequest`'s validator) before any SQL is built.
     """
     async with service_error_handler():
         # Bug fix: expiration_days is Optional (schema default 30), but a client sending an

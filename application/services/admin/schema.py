@@ -2,7 +2,13 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+# CREATE USER is a PostgreSQL utility statement: it cannot take bind parameters (see
+# AdminRepository.create_readonly_user), so username/password end up interpolated as SQL string
+# literals. Reject the characters that would let a value escape that literal instead of relying
+# solely on the ''-doubling escape in the repository layer.
+_SQL_LITERAL_BREAKOUT_CHARS = ("'", '"', "\\")
 
 
 class CreateReadOnlyUserRequest(BaseModel):
@@ -11,6 +17,13 @@ class CreateReadOnlyUserRequest(BaseModel):
     username: str = Field(..., description="Имя пользователя PostgreSQL")
     password: str = Field(..., description="Пароль пользователя PostgreSQL")
     expiration_days: Optional[int] = Field(30, description="Срок действия прав в днях")
+
+    @field_validator("username", "password")
+    @classmethod
+    def _reject_sql_literal_breakout_chars(cls, value: str) -> str:
+        if any(char in value for char in _SQL_LITERAL_BREAKOUT_CHARS):
+            raise ValueError("must not contain a single quote, double quote, or backslash")
+        return value
 
 
 class CreateReadOnlyUserResponse(BaseModel):

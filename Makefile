@@ -11,6 +11,8 @@ format:
 
 lint:
 	@echo "lint"
+	poetry run ruff check application tests
+	poetry run ruff format --check application tests
 	poetry run mypy .
 
 help:
