@@ -20,6 +20,11 @@ services:
       - DB_HOST=postgres
       - CH_HOST=clickhouse
       - SMTP_HOST=mailhog
+      # Settings default (CACHE_HOST = "redis-sandbox") happens to match
+      # the `cache` container_name, so this only "worked" by coincidence —
+      # renaming that container would kill api at boot with SystemExit.
+      - CACHE_HOST=cache
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8085/docs', timeout=3)\""]
       interval: 5s
@@ -167,7 +172,12 @@ services:
 
   mongo:
     container_name: 'sandbox-mongo'
-    image: 'mongo:latest'
+    # Pinned: `mongo:latest` on a persistent named volume is a scheduled
+    # failure — a future major-version pull refuses to start against an
+    # existing data directory from an older major version. 8.0 is current
+    # stable at time of writing.
+    image: 'mongo:8.0'
+    restart: unless-stopped
     ports:
       - '27017:27017'
     volumes:
@@ -194,6 +204,7 @@ services:
   clickhouse:
     image: yandex/clickhouse-server
     container_name: 'clickhouse-sandbox'
+    restart: unless-stopped
     ports:
       - "8123:8123"
       - "9002:9000"
@@ -203,8 +214,11 @@ services:
       - ./config:/etc/clickhouse-server/config
       - ./users:/etc/clickhouse-server/users
     healthcheck:
-      # Runs a real query through clickhouse-client, not just a port probe.
-      test: ["CMD", "clickhouse-client", "--query", "SELECT 1"]
+      # Probe HTTP :8123/ping — the port the app and the migration script
+      # both actually use (application/settings.py `ch_url`), not the
+      # native protocol port 9000 the previous check used. A gate that
+      # matches what's actually being depended on.
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8123/ping || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -220,6 +234,14 @@ services:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_SERVER_ID: 1
       ZOOKEEPER_SERVERS: zoo1:2888:3888
+      # zookeeper-server-start execs through the same kafka-run-class.sh as
+      # kafka-server-start (verified against this image's own
+      # /etc/confluent/docker/launch), which reads KAFKA_HEAP_OPTS
+      # regardless of which Confluent component it's launching — this is
+      # the correct heap-cap var for zookeeper too, not a copy-paste error.
+      KAFKA_HEAP_OPTS: "-Xmx256m -Xms256m"
+    mem_limit: 512m
+    restart: unless-stopped
     healthcheck:
       # `ruok` is not in cp-zookeeper 7.3.2's default 4lw whitelist (only
       # `srvr` is, and this image's zookeeper.properties.template has no
@@ -243,10 +265,14 @@ services:
       - "19092:19092" # Порт для внутренних брокеров
     environment:
       KAFKA_LISTENERS: INTERNAL://0.0.0.0:19092,EXTERNAL://0.0.0.0:9092
-      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,EXTERNAL://185.185.143.231:9092
+      # EXTERNAL is what clients OUTSIDE the compose network connect to.
+      # Defaults to localhost so a local cold start works out of the box;
+      # the owner overrides KAFKA_EXTERNAL_HOST=<server-ip> in their own
+      # env (e.g. a .env file, not committed) to advertise the deployed
+      # server's address instead. Do not hardcode a server IP here again —
+      # that redirected localhost:9092 clients off-box (see fix findings).
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,EXTERNAL://${KAFKA_EXTERNAL_HOST:-localhost}:9092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
-#      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,EXTERNAL://5.63.153.31:9092,LOCAL://localhost:9092
-#      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,LOCAL:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_ZOOKEEPER_CONNECT: "zookeeper:2181"
       KAFKA_BROKER_ID: 1
@@ -258,13 +284,22 @@ services:
       KAFKA_JMX_HOSTNAME: localhost
       KAFKA_AUTHORIZER_CLASS_NAME: kafka.security.authorizer.AclAuthorizer
       KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND: "true"
+      KAFKA_HEAP_OPTS: "-Xmx512m -Xms512m"
+    mem_limit: 1g
+    restart: unless-stopped
     depends_on:
       zookeeper:
         condition: service_healthy
     healthcheck:
       # Asks the broker for its supported API versions over the real
       # protocol — only succeeds once the broker is actually serving.
-      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092"]
+      # Must probe the INTERNAL listener (localhost:19092), not the
+      # EXTERNAL one (localhost:9092): kafka-broker-api-versions fetches
+      # cluster metadata and then re-dials each broker at its ADVERTISED
+      # address, so probing 9092 leaves the container and contacts
+      # whatever host KAFKA_EXTERNAL_HOST resolves to instead of the
+      # broker that's actually being health-checked.
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:19092"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -274,6 +309,7 @@ services:
     platform: linux/x86_64
     image: tchiotludo/akhq
     container_name: akhq
+    restart: unless-stopped
     ports:
       - "8086:8080" # Порт для доступа к интерфейсу
     environment:
@@ -292,6 +328,7 @@ services:
     container_name: 'sandbox-rabbitmq'
     image: 'rabbitmq:3-management'
     hostname: 'sandbox-rabbitmq'
+    restart: unless-stopped
     ports:
       - '15672:15672'
       - '5672:5672'
@@ -304,6 +341,8 @@ services:
   opensearch:
     container_name: 'sandbox-opensearch'
     image: 'opensearchproject/opensearch:2'
+    restart: unless-stopped
+    mem_limit: 1g
     ports:
       - '9200:9200'
       - '9600:9600'
@@ -311,6 +350,7 @@ services:
       discovery.type: 'single-node'
       plugins.security.disabled: 'true'
       OPENSEARCH_INITIAL_ADMIN_PASSWORD: 'Qv7!rN9#tL2$'
+      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
     volumes:
       - opensearch_data:/usr/share/opensearch/data
     healthcheck:
@@ -323,6 +363,7 @@ services:
   opensearch-dashboards:
     image: opensearchproject/opensearch-dashboards:2
     container_name: 'sandbox-opensearch-dashboards'
+    restart: unless-stopped
     ports:
       - '5601:5601'
     environment:
@@ -341,20 +382,45 @@ services:
   mailhog:
     container_name: 'sandbox-mailhog'
     image: 'mailhog/mailhog'
+    restart: unless-stopped
     ports:
       - '1025:1025'
       - '5025:8025'
 
   minio:
     # quay.io/minio/minio and docker.io/minio/minio both now require a
-    # MinIO account login to pull any tag (MinIO gated their registry after
-    # this compose was drafted from dm's version, which still references
-    # quay.io/minio/minio). bitnamilegacy/minio is the freely-pullable
-    # equivalent (same `minio server` binary, same MINIO_ROOT_USER/
-    # MINIO_ROOT_PASSWORD env vars, ports 9000/9001) — verified by pulling
-    # and inspecting it during this task.
+    # MinIO account login to pull any tag (MinIO disabled anonymous pulls
+    # 2026-09-24). bitnamilegacy/minio (used in the first pass) is the
+    # wrong fix: Broadcom moved the Bitnami catalogue there 2025-08-28 with
+    # NO further updates/support and an announced ~6-month retention that
+    # has already lapsed (Sept 2026) — a CVE-frozen, soon-to-vanish image
+    # for a service whose ports are published on all interfaces.
+    #
+    # cgr.dev/chainguard/minio is the maintained alternative (same
+    # trade-off trinodb/trino and apache/hudi made during this outage), but
+    # this sandbox's network returns 403 on unauthenticated cgr.dev pulls
+    # (verified: `docker pull cgr.dev/chainguard/minio` and even
+    # `cgr.dev/chainguard/wolfi-base`, historically the canonical
+    # no-login image, both 403 here — Chainguard's free-tier registry
+    # access rules appear to have tightened since the fix was written).
+    # Chainguard also publishes the same free-tier image to Docker Hub
+    # (`docker pull chainguard/minio` — verified working, no login,
+    # multi-arch, built 2026-09-24) and that mirror is what this compose
+    # actually uses. Trade-off is the same either way: the free tier is
+    # `:latest`-only, so a frozen pin is exchanged for a floating-but-
+    # patched tag — the better side of that trade for a teaching stack.
+    #
+    # Chainguard runs the real upstream `minio` binary (not a wrapper), so
+    # unlike Bitnami's image it needs an explicit `server` command and
+    # writes to /data (not /bitnami/minio/data). MINIO_REGION is a real
+    # upstream minio env var, so it carries over unchanged. Verified by
+    # running this exact image/command/volume combination standalone and
+    # curling both 9000 (health) and 9001 (console) to 200 before wiring it
+    # into this file.
     container_name: 'sandbox-minio'
-    image: 'bitnamilegacy/minio:2025.7.23-debian-12-r5'
+    image: 'chainguard/minio:latest'
+    command: ["server", "--console-address", ":9001", "/data/"]
+    restart: unless-stopped
     ports:
       - '9000:9000'
       - '9001:9001'
@@ -363,9 +429,25 @@ services:
       MINIO_ROOT_PASSWORD: 'miniokey'
       MINIO_REGION: 'us-east-1'
     volumes:
-      - minio_data:/bitnami/minio/data
+      - minio_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live || exit 1"]
+      # Probe both frozen-contract ports. This image has no curl/wget/grep
+      # (Chainguard minimal image — verified by inspecting the filesystem),
+      # so: `mc ready` for 9000 (the bundled minio client, doing a genuine
+      # cluster-readiness call against the S3 API, not just a port probe —
+      # verified it fails while the server is still starting and passes
+      # once serving) and a raw bash /dev/tcp HTTP request for 9001 (the
+      # console — the previous report never touched this port). Both
+      # checks verified standalone before wiring in.
+      test:
+        - "CMD-SHELL"
+        - >-
+          mc alias set health http://localhost:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null 2>&1 &&
+          mc ready health >/dev/null 2>&1 &&
+          exec 3<>/dev/tcp/localhost/9001 &&
+          printf "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 &&
+          read -r line <&3 &&
+          case "$$line" in *200*) exit 0;; *) exit 1;; esac
       interval: 5s
       timeout: 5s
       retries: 10
@@ -373,6 +455,7 @@ services:
   jaeger:
     container_name: 'sandbox-jaeger'
     image: jaegertracing/all-in-one:1.6
+    restart: unless-stopped
     ports:
       - '5775:5775/udp'
       - '6831:6831/udp'
