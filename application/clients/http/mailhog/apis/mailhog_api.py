@@ -1,13 +1,13 @@
 from typing import Optional
 
 import httpx
-import structlog
 from httpx import AsyncClient
 
 from application.clients.http.base import BaseClient
 from application.clients.http.mailhog.models.models import Item, Messages
 from application.di import DI
 from application.di.types import Client
+from application.logger import get_logger
 from application.services.mail.exceptions import MailNotFoundError
 from application.settings import Settings
 
@@ -35,7 +35,7 @@ class MailhogApi(BaseClient, Client):
         self.host = settings.HTTP_MAILHOG
         self.disable_log = settings.DISABLE_LOG
         self.session: Optional[AsyncClient] = None
-        self.log = structlog.get_logger(__name__).bind(service="api")
+        self.log = get_logger(__name__).bind(service="api")
 
     async def connect(self) -> None:
         self.session = AsyncClient(base_url=self.host)

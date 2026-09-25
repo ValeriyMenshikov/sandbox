@@ -1,9 +1,7 @@
 import asyncio
 import contextlib
-import platform
 from typing import AsyncGenerator
 
-import structlog
 from fastapi import FastAPI
 
 from application import APP_MAP
@@ -13,17 +11,6 @@ from application.dependency.dependency import (
 )
 from application.di import DI
 from application.grpc import grpc_server
-
-if platform.system() == "Linux":
-    processors = [
-        structlog.processors.JSONRenderer(ensure_ascii=False),
-    ]
-else:
-    processors = [
-        structlog.processors.JSONRenderer(indent=4, sort_keys=True, ensure_ascii=False),
-    ]
-
-structlog.configure(processors=processors)
 
 
 @contextlib.asynccontextmanager

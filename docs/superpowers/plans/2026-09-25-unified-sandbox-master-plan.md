@@ -8,7 +8,7 @@
 
 **Architecture:** Один образ приложения (FastAPI + gRPC-серверы), из которого compose запускает API и четыре консьюмера (mail, search-indexer, notifications, kafka-register). Бизнес-логика лежит в доменных сервисах; два HTTP-«фасада» (dm-совместимый `/v1/...` и sandbox-поверхность `/register`, `/account`, …) — тонкие адаптеры над одними и теми же сервисами, без прокси. Vue-фронтенд dm вендорится в репозиторий, страницы игр/сообществ заменяются заглушками.
 
-**Tech Stack:** Python 3.11+, FastAPI, SQLAlchemy 2 (async) + asyncpg, Motor (Mongo), redis-py, aiokafka, aio-pika (RabbitMQ), opensearch-py, aiochclient (ClickHouse), aiosmtplib (mailhog), grpcio + grpcio-reflection, strawberry-graphql, structlog, poetry. DI — копия `nuke/di` (см. Глобальные ограничения).
+**Tech Stack:** Python 3.11+, FastAPI, SQLAlchemy 2 (async) + asyncpg, Motor (Mongo), redis-py, aiokafka, aio-pika (RabbitMQ), opensearch-py, aiochclient (ClickHouse), aiosmtplib (mailhog), grpcio + grpcio-reflection, strawberry-graphql, loguru, poetry. DI — копия `nuke/di` (см. Глобальные ограничения).
 
 **Spec:** этот документ, разделы «Замороженные контракты» и «Целевая структура» (отдельного спека нет; вопросы объёма закрыты интервью с владельцем 2026-09-25, см. `docs/adr/0001-rewrite-dm-in-python.md`).
 

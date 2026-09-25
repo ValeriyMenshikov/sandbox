@@ -1,11 +1,12 @@
 import uuid
 from json.decoder import JSONDecodeError
 
-import structlog
 from curlify2 import Curlify
 from httpx import (
     AsyncClient,
 )
+
+from application.logger import get_logger
 
 
 class Configuration:
@@ -21,7 +22,7 @@ class BaseClient:
         self.set_headers(configuration.headers)
         self.disable_log = configuration.disable_log
         self.session = AsyncClient(base_url=self.host)
-        self.log = structlog.get_logger(__name__).bind(service="api")
+        self.log = get_logger(__name__).bind(service="api")
 
     def set_headers(self, headers):
         if headers:
@@ -47,7 +48,8 @@ class BaseClient:
             rest_response.raise_for_status()
             return rest_response
 
-        log.msg(
+        log.info(
+            "Request",
             event="Request",
             method=method,
             host=self.host,
@@ -59,12 +61,13 @@ class BaseClient:
         rest_response = await self.session.request(method=method, url=path, **kwargs)
 
         curl = Curlify(rest_response.request).to_curl()
-        print(curl)
-        log.msg(
+        log.info(
+            "Response",
             event="Response",
             status_code=rest_response.status_code,
             headers=rest_response.headers,
             json=self._get_json(rest_response),
+            curl=curl,
         )
         rest_response.raise_for_status()
         return rest_response
