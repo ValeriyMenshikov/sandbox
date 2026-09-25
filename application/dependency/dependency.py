@@ -7,7 +7,7 @@ from fastapi import Depends
 from redis.asyncio.client import Redis
 
 from application.clients.brokers.kafka.consumer import KafkaRegisterConsumer, KafkaRetryRegisterConsumer
-from application.clients.brokers.kafka.producer import KafkaProducer
+from application.clients.brokers.kafka.producer import KafkaProducer, kafka_producer
 from application.clients.http.base import Configuration
 from application.clients.http.dm_api_account.apis.account_api import AccountApi
 from application.clients.http.dm_api_account.apis.login_api import LoginApi
@@ -15,7 +15,7 @@ from application.clients.http.dm_api_forum.apis.comment_api import CommentApi
 from application.clients.http.dm_api_forum.apis.forum_api import ForumApi
 from application.clients.http.dm_api_forum.apis.topic_api import TopicApi
 from application.clients.http.mailhog.apis.mailhog_api import MailhogApi
-from application.clients.smtp.client import MailClient
+from application.clients.smtp.client import MailClient, mail_client
 from application.data_access.ch.access import get_ch_client, get_ch_connection
 from application.data_access.pg.access import get_repository
 from application.data_access.redis.access import get_redis_connection
@@ -86,7 +86,14 @@ async def account_cache_repository(
 async def get_mail_client(
     settings: Settings = Depends(get_settings),  # noqa: B008
 ) -> MailClient:
-    return MailClient(settings=settings)
+    """Return the DI-managed `MailClient` singleton.
+
+    `settings` is kept in the signature so every existing call site (and
+    FastAPI's `Depends` resolution) keeps working unchanged; the client now
+    builds its own `Settings()` internally (required so `DI.resolve` can
+    construct it with no arguments), so the parameter is unused here.
+    """
+    return mail_client
 
 
 async def get_account_service(
@@ -111,7 +118,15 @@ async def register_analytics_repository(
 
 
 async def get_kafka_producer(settings: Annotated[Settings, Depends(get_settings)]) -> KafkaProducer:
-    return KafkaProducer(settings=settings)
+    """Return the DI-managed `KafkaProducer` singleton.
+
+    `settings` is kept in the signature so every existing call site keeps
+    working unchanged (including the positional `settings=settings` calls in
+    `get_kafka_register_consumer`/`get_kafka_retry_register_consumer` below);
+    the client now builds its own `Settings()` internally, so the parameter
+    is unused here.
+    """
+    return kafka_producer
 
 
 async def get_register_service(
