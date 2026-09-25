@@ -25,6 +25,9 @@ services:
       # renaming that container would kill api at boot with SystemExit.
       - CACHE_HOST=cache
     restart: unless-stopped
+    # Measured idle ~127MiB (docker stats, cold-start baseline); capped at
+    # 3x that for request/gRPC/DI-client headroom under load.
+    mem_limit: 384m
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8085/docs', timeout=3)\""]
       interval: 5s
@@ -152,6 +155,9 @@ services:
     container_name: 'sandbox-postgres'
     image: 'postgres:16.0'
     restart: unless-stopped
+    # Measured idle ~35MiB; capped well above that for shared_buffers/
+    # connection overhead under real load without leaving it unbounded.
+    mem_limit: 384m
     command: ["postgres", "-c", "hba_file=/etc/postgresql/pg_hba.conf"]
     ports:
       - '5432:5432'
@@ -178,6 +184,10 @@ services:
     # stable at time of writing.
     image: 'mongo:8.0'
     restart: unless-stopped
+    # Measured idle ~105MiB. WiredTiger auto-sizes its cache from visible
+    # container memory (cgroup-aware), so this cap also bounds that cache
+    # rather than letting it read host RAM.
+    mem_limit: 384m
     ports:
       - '27017:27017'
     volumes:
@@ -193,6 +203,10 @@ services:
     container_name: 'redis-sandbox'
     image: redis:7.2.4-alpine
     restart: always
+    # Measured idle ~9MiB. Redis keeps its whole dataset in RAM, so this
+    # is a real ceiling on cached data, not slack — 256m is generous for
+    # a teaching sandbox's session/cache volume.
+    mem_limit: 256m
     ports:
       - '6379:6379'
     healthcheck:
@@ -205,6 +219,11 @@ services:
     image: yandex/clickhouse-server
     container_name: 'clickhouse-sandbox'
     restart: unless-stopped
+    # Measured idle ~152MiB. ClickHouse has no fixed heap — it will use
+    # whatever memory it can see for merges and query buffers, which is
+    # exactly the unbounded-growth risk flagged in review. Capped well
+    # above idle (comparable to kafka's cap) rather than left open.
+    mem_limit: 1g
     ports:
       - "8123:8123"
       - "9002:9000"
@@ -310,6 +329,12 @@ services:
     image: tchiotludo/akhq
     container_name: akhq
     restart: unless-stopped
+    # Measured idle ~440MiB (no explicit heap flags set — its JVM was
+    # auto-sizing off full host RAM before this cap existed). 640m gives
+    # ~1.45x idle; Java 10+ re-reads the cgroup limit on start and will
+    # size its default heap fraction from that instead of host RAM once
+    # this is in place. Verified akhq stays healthy under this cap below.
+    mem_limit: 640m
     ports:
       - "8086:8080" # Порт для доступа к интерфейсу
     environment:
@@ -329,6 +354,9 @@ services:
     image: 'rabbitmq:3-management'
     hostname: 'sandbox-rabbitmq'
     restart: unless-stopped
+    # Measured idle ~137MiB (Erlang VM baseline). Capped with headroom for
+    # queued messages once Фаза 2+ consumers are wired up.
+    mem_limit: 384m
     ports:
       - '15672:15672'
       - '5672:5672'
@@ -342,7 +370,14 @@ services:
     container_name: 'sandbox-opensearch'
     image: 'opensearchproject/opensearch:2'
     restart: unless-stopped
-    mem_limit: 1g
+    # Re-reviewed: 1g against -Xmx512m left only ~170MiB of off-heap
+    # headroom (measured 840.6MiB/1GiB = 82% at idle, per docker stats).
+    # Off-heap (Lucene segment buffers, OS cache, thread pools) grows
+    # under real indexing/query load — exactly what Фаза 5's
+    # search-indexer will add. Heap stays at 512m; only the container
+    # ceiling moves, to 1.5g, giving ~1GiB of off-heap room instead of
+    # ~170MiB.
+    mem_limit: 1.5g
     ports:
       - '9200:9200'
       - '9600:9600'
@@ -364,6 +399,8 @@ services:
     image: opensearchproject/opensearch-dashboards:2
     container_name: 'sandbox-opensearch-dashboards'
     restart: unless-stopped
+    # Measured idle ~190MiB (Node.js process). Capped with ~2x headroom.
+    mem_limit: 384m
     ports:
       - '5601:5601'
     environment:
@@ -383,6 +420,8 @@ services:
     container_name: 'sandbox-mailhog'
     image: 'mailhog/mailhog'
     restart: unless-stopped
+    # Measured idle ~10MiB. Trivial SMTP catcher; capped generously anyway.
+    mem_limit: 128m
     ports:
       - '1025:1025'
       - '5025:8025'
@@ -421,6 +460,9 @@ services:
     image: 'chainguard/minio:latest'
     command: ["server", "--console-address", ":9001", "/data/"]
     restart: unless-stopped
+    # Measured idle ~65MiB. Capped with headroom for multipart-upload
+    # buffers once Фаза 6/7 write real objects through it.
+    mem_limit: 256m
     ports:
       - '9000:9000'
       - '9001:9001'
@@ -456,6 +498,9 @@ services:
     container_name: 'sandbox-jaeger'
     image: jaegertracing/all-in-one:1.6
     restart: unless-stopped
+    # Measured idle ~83MiB (in-memory span storage). Capped with ~3x
+    # headroom for real trace volume.
+    mem_limit: 256m
     ports:
       - '5775:5775/udp'
       - '6831:6831/udp'
