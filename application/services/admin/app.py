@@ -1,6 +1,5 @@
-from datetime import datetime, timedelta
-
 import uuid
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, status
 
@@ -40,8 +39,12 @@ async def create_readonly_user(
     Создает пользователя PostgreSQL с правами только на чтение и сроком действия.
     """
     async with service_error_handler():
+        # Bug fix: expiration_days is Optional (schema default 30), but a client sending an
+        # explicit `"expiration_days": null` reached timedelta(days=None) and crashed with
+        # TypeError. Fall back to the field's own default instead of trusting None through.
+        expiration_days = request.expiration_days if request.expiration_days is not None else 30
         # Создаем дату истечения прав без информации о часовом поясе
-        expiration_date = datetime.now() + timedelta(days=request.expiration_days)
+        expiration_date = datetime.now() + timedelta(days=expiration_days)
 
         await admin_service.create_readonly_user(
             username=request.username,

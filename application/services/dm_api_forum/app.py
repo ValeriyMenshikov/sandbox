@@ -14,6 +14,7 @@ from application.clients.http.dm_api_forum.models.api_models import (
     Topic,
     TopicEnvelope,
     TopicListEnvelope,
+    UserEnvelope,
     UserListEnvelope,
 )
 from application.dependency.dependency import get_http_comment_api, get_http_forum_api, get_http_topic_api
@@ -63,8 +64,8 @@ async def get_forum_comment(
     operation_id="PutForumComment",
 )
 async def put_forum_comment(
+    comment: Comment,
     id: str = Path(..., description="Comment ID"),
-    comment: Comment = None,
     x_dm_auth_token: Annotated[str | None, Header(alias="X-Dm-Auth-Token")] = None,
     x_dm_bb_render_mode: Annotated[str | None, Header(alias="X-Dm-Bb-Render-Mode")] = None,
     comment_api: CommentApi = Depends(get_http_comment_api),  # noqa: B008
@@ -88,7 +89,7 @@ async def delete_forum_comment(
     id: str = Path(..., description="Comment ID"),
     x_dm_auth_token: Annotated[str | None, Header(alias="X-Dm-Auth-Token")] = None,
     comment_api: CommentApi = Depends(get_http_comment_api),  # noqa: B008
-):
+) -> None:
     async with service_error_handler():
         await comment_api.delete_v1_forum_comments_id(
             id_=id,
@@ -101,12 +102,13 @@ async def delete_forum_comment(
     status_code=status.HTTP_201_CREATED,
     summary="Post new like",
     operation_id="PostForumCommentLike",
+    response_model=None,  # return type annotation below is for mypy only; keep the pre-existing loose schema
 )
 async def post_forum_comment_like(
     id: str = Path(..., description="Comment ID"),
     x_dm_auth_token: Annotated[str | None, Header(alias="X-Dm-Auth-Token")] = None,
     comment_api: CommentApi = Depends(get_http_comment_api),  # noqa: B008
-):
+) -> UserEnvelope:
     async with service_error_handler():
         return await comment_api.post_v1_forum_comments_id__likes(
             id_=id,
@@ -124,7 +126,7 @@ async def delete_forum_comment_like(
     id: str = Path(..., description="Comment ID"),
     x_dm_auth_token: Annotated[str | None, Header(alias="X-Dm-Auth-Token")] = None,
     comment_api: CommentApi = Depends(get_http_comment_api),  # noqa: B008
-):
+) -> None:
     async with service_error_handler():
         await comment_api.delete_v1_forum_comments_id__likes(
             id_=id,
@@ -181,7 +183,7 @@ async def delete_forum_comments_unread(
     id: str = Path(..., description="Forum ID"),
     x_dm_auth_token: Annotated[str | None, Header(alias="X-Dm-Auth-Token")] = None,
     forum_api: ForumApi = Depends(get_http_forum_api),  # noqa: B008
-):
+) -> None:
     async with service_error_handler():
         await forum_api.delete_v1_fora_id__comments_unread(
             id_=id,
@@ -224,10 +226,17 @@ async def get_forum_topics(
     forum_api: ForumApi = Depends(get_http_forum_api),  # noqa: B008
 ) -> TopicListEnvelope:
     async with service_error_handler():
+        # attached/number are required by the generated client but not exposed by this route;
+        # the client filters falsy values out of the outgoing query string (see ForumApi
+        # .get_v1_fora_id__topics_with_http_info), so False/0 reproduce the previous (pre-bug)
+        # request shape exactly. Bug: this call used to omit these required args entirely and
+        # crashed with TypeError on every request — see report.
         return await forum_api.get_v1_fora_id__topics(
             id_=id,
-            skip=skip,
-            size=size,
+            attached=False,
+            skip=skip or 0,
+            number=0,
+            size=size or 0,
             x_dm_auth_token=x_dm_auth_token or "",
             x_dm_bb_render_mode=x_dm_bb_render_mode or "",
         )
@@ -241,8 +250,8 @@ async def get_forum_topics(
     operation_id="PostForumTopic",
 )
 async def post_forum_topic(
+    topic: Topic,
     id: str = Path(..., description="Forum ID"),
-    topic: Topic = None,
     x_dm_auth_token: Annotated[str | None, Header(alias="X-Dm-Auth-Token")] = None,
     x_dm_bb_render_mode: Annotated[str | None, Header(alias="X-Dm-Bb-Render-Mode")] = None,
     forum_api: ForumApi = Depends(get_http_forum_api),  # noqa: B008
@@ -284,8 +293,8 @@ async def get_topic(
     operation_id="PutTopic",
 )
 async def put_topic(
+    topic: Topic,
     id: str = Path(..., description="Topic ID"),
-    topic: Topic = None,
     x_dm_auth_token: Annotated[str | None, Header(alias="X-Dm-Auth-Token")] = None,
     x_dm_bb_render_mode: Annotated[str | None, Header(alias="X-Dm-Bb-Render-Mode")] = None,
     topic_api: TopicApi = Depends(get_http_topic_api),  # noqa: B008
@@ -309,7 +318,7 @@ async def delete_topic(
     id: str = Path(..., description="Topic ID"),
     x_dm_auth_token: Annotated[str | None, Header(alias="X-Dm-Auth-Token")] = None,
     topic_api: TopicApi = Depends(get_http_topic_api),  # noqa: B008
-):
+) -> None:
     async with service_error_handler():
         await topic_api.delete_v1_topics_id(
             id_=id,
@@ -322,12 +331,13 @@ async def delete_topic(
     status_code=status.HTTP_201_CREATED,
     summary="Post new like",
     operation_id="PostTopicLike",
+    response_model=None,  # return type annotation below is for mypy only; keep the pre-existing loose schema
 )
 async def post_topic_like(
     id: str = Path(..., description="Topic ID"),
     x_dm_auth_token: Annotated[str | None, Header(alias="X-Dm-Auth-Token")] = None,
     topic_api: TopicApi = Depends(get_http_topic_api),  # noqa: B008
-):
+) -> UserEnvelope:
     async with service_error_handler():
         return await topic_api.post_v1_topics_id__likes(
             id_=id,
@@ -345,7 +355,7 @@ async def delete_topic_like(
     id: str = Path(..., description="Topic ID"),
     x_dm_auth_token: Annotated[str | None, Header(alias="X-Dm-Auth-Token")] = None,
     topic_api: TopicApi = Depends(get_http_topic_api),  # noqa: B008
-):
+) -> None:
     async with service_error_handler():
         await topic_api.delete_v1_topics_id__likes(
             id_=id,
@@ -368,10 +378,16 @@ async def get_topic_comments(
     topic_api: TopicApi = Depends(get_http_topic_api),  # noqa: B008
 ) -> CommentListEnvelope:
     async with service_error_handler():
+        # number is required by the generated client but not exposed by this route; the client
+        # filters falsy values out of the outgoing query string (see TopicApi
+        # .get_v1_topics_id__comments_with_http_info), so 0 reproduces the previous (pre-bug)
+        # request shape exactly. Bug: this call used to omit this required arg entirely and
+        # crashed with TypeError on every request — see report.
         return await topic_api.get_v1_topics_id__comments(
             id_=id,
-            skip=skip,
-            size=size,
+            skip=skip or 0,
+            number=0,
+            size=size or 0,
             x_dm_auth_token=x_dm_auth_token or "",
             x_dm_bb_render_mode=x_dm_bb_render_mode or "",
         )
@@ -385,8 +401,8 @@ async def get_topic_comments(
     operation_id="PostTopicComment",
 )
 async def post_topic_comment(
+    comment: Comment,
     id: str = Path(..., description="Topic ID"),
-    comment: Comment = None,
     x_dm_auth_token: Annotated[str | None, Header(alias="X-Dm-Auth-Token")] = None,
     x_dm_bb_render_mode: Annotated[str | None, Header(alias="X-Dm-Bb-Render-Mode")] = None,
     topic_api: TopicApi = Depends(get_http_topic_api),  # noqa: B008
@@ -410,7 +426,7 @@ async def delete_topic_comments_unread(
     id: str = Path(..., description="Topic ID"),
     x_dm_auth_token: Annotated[str | None, Header(alias="X-Dm-Auth-Token")] = None,
     topic_api: TopicApi = Depends(get_http_topic_api),  # noqa: B008
-):
+) -> None:
     async with service_error_handler():
         await topic_api.delete_v1_topics_id__comments_unread(
             id_=id,

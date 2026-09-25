@@ -10,8 +10,8 @@ from application.clients.grpc.account_proxy import (
     account_proxy_pb2,
     account_proxy_pb2_grpc,
 )
-from application.clients.grpc.kafka import kafka_pb2, kafka_pb2_grpc
 from application.clients.grpc.account_proxy.account_api import AccountApiProxy
+from application.clients.grpc.kafka import kafka_pb2, kafka_pb2_grpc
 from application.clients.grpc.kafka.kafka_api import KafkaStreamService
 from application.dependency.dependency import get_settings
 

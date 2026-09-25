@@ -1,7 +1,6 @@
+import uuid
 from datetime import datetime
 from typing import Optional
-
-import uuid
 
 from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
@@ -31,17 +30,20 @@ class AdminRepository(BaseRepository):
             Exception: Если не удалось создать пользователя или назначить права
         """
         try:
-            # Экранируем имя пользователя и пароль для безопасного использования в SQL
+            # Экранируем имя пользователя для безопасного использования в SQL (используется как
+            # идентификатор, поэтому не может быть передано через bind-параметр)
             safe_username = username.replace("'", "''")
-            safe_password = password.replace("'", "''")
 
             # Форматируем дату истечения в формате PostgreSQL
             expiration_date_str = expiration_date.strftime("%Y-%m-%d %H:%M:%S")
 
-            # Создаем пользователя
+            # Создаем пользователя. Пароль и дата истечения передаются как bind-параметры
+            # (значения, а не идентификаторы), что и укорачивает строку ниже лимита, и
+            # устраняет риск SQL-инъекции через пароль.
             await self.execute(
-                text(
-                    f"CREATE USER \"{safe_username}\" WITH PASSWORD '{safe_password}' VALID UNTIL '{expiration_date_str}'"
+                text(f'CREATE USER "{safe_username}" WITH PASSWORD :password VALID UNTIL :expiration_date').bindparams(
+                    bindparam("password", value=password),
+                    bindparam("expiration_date", value=expiration_date_str),
                 )
             )
 
@@ -63,7 +65,7 @@ class AdminRepository(BaseRepository):
                 await self.execute(text(f'DROP USER IF EXISTS "{safe_username}"'))
             except Exception as drop_error:
                 LOGGER.error(f"Failed to drop user after error: {drop_error}")
-            raise Exception(f"Failed to create read-only user: {str(e)}")
+            raise Exception(f"Failed to create read-only user: {str(e)}") from e
 
     async def revoke_user_access(self, username: str) -> None:
         """
@@ -91,7 +93,7 @@ class AdminRepository(BaseRepository):
             LOGGER.info(f"Successfully revoked access for user '{username}'")
         except Exception as e:
             LOGGER.error(f"Error revoking user access: {e}")
-            raise Exception(f"Failed to revoke user access: {str(e)}")
+            raise Exception(f"Failed to revoke user access: {str(e)}") from e
 
     async def check_user_exists(self, username: str) -> bool:
         """
@@ -104,10 +106,11 @@ class AdminRepository(BaseRepository):
             bool: True, если пользователь существует, иначе False
         """
         try:
-            # Экранируем имя пользователя для безопасного использования в SQL
-            safe_username = username.replace("'", "''")
-
-            result: Result = await self.execute(text(f"SELECT 1 FROM pg_roles WHERE rolname = '{safe_username}'"))
+            result: Result = await self.execute(
+                text("SELECT 1 FROM pg_roles WHERE rolname = :username").bindparams(
+                    bindparam("username", value=username),
+                )
+            )
 
             return result.scalar() is not None
         except Exception as e:
@@ -126,11 +129,10 @@ class AdminRepository(BaseRepository):
             или у него нет срока действия
         """
         try:
-            # Экранируем имя пользователя для безопасного использования в SQL
-            safe_username = username.replace("'", "''")
-
             result: Result = await self.execute(
-                text(f"SELECT rolvaliduntil FROM pg_roles WHERE rolname = '{safe_username}'")
+                text("SELECT rolvaliduntil FROM pg_roles WHERE rolname = :username").bindparams(
+                    bindparam("username", value=username),
+                )
             )
 
             expiration_date = result.scalar()
@@ -167,7 +169,7 @@ class AdminRepository(BaseRepository):
             LOGGER.info(f"Successfully extended access for user '{username}' until {expiration_date_str}")
         except Exception as e:
             LOGGER.error(f"Error extending user access: {e}")
-            raise Exception(f"Failed to extend user access: {str(e)}")
+            raise Exception(f"Failed to extend user access: {str(e)}") from e
 
     async def upsert_forum_moderator(
         self,
@@ -179,7 +181,7 @@ class AdminRepository(BaseRepository):
             await self.execute(
                 text(
                     'INSERT INTO public."ForumModerators" ("ForumModeratorId", "ForumId", "UserId")\n'
-                    'VALUES (:forum_moderator_id, :forum_id, :user_id)\n'
+                    "VALUES (:forum_moderator_id, :forum_id, :user_id)\n"
                     'ON CONFLICT ("ForumModeratorId") DO UPDATE\n'
                     'SET "ForumId" = EXCLUDED."ForumId", "UserId" = EXCLUDED."UserId"'
                 ).bindparams(
@@ -190,7 +192,7 @@ class AdminRepository(BaseRepository):
             )
         except Exception as e:
             LOGGER.error(f"Error upserting forum moderator: {e}")
-            raise Exception(f"Failed to upsert forum moderator: {str(e)}")
+            raise Exception(f"Failed to upsert forum moderator: {str(e)}") from e
 
     async def get_forum_moderator(self, forum_moderator_id: uuid.UUID) -> Optional[dict[str, uuid.UUID]]:
         try:
@@ -214,4 +216,4 @@ class AdminRepository(BaseRepository):
             }
         except Exception as e:
             LOGGER.error(f"Error getting forum moderator: {e}")
-            raise Exception(f"Failed to get forum moderator: {str(e)}")
+            raise Exception(f"Failed to get forum moderator: {str(e)}") from e

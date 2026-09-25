@@ -1,7 +1,6 @@
 import dataclasses
-from datetime import datetime, timedelta
-
 import uuid
+from datetime import datetime, timedelta
 from typing import Optional
 
 from application.logger import LOGGER

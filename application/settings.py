@@ -3,6 +3,7 @@ from pydantic_settings import BaseSettings
 # BASE_HOST = "5.63.153.31"
 BASE_HOST = "185.185.143.231"
 
+
 class Settings(BaseSettings):
     HTTP_API_ACCOUNT: str = f"http://{BASE_HOST}:5051/"
     HTTP_API_LOGIN: str = f"http://{BASE_HOST}:5051/"

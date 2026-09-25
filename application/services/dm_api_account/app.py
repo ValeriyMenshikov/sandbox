@@ -55,6 +55,10 @@ async def get_current_user(
     account_api: AccountApi = Depends(get_http_account_api),  # noqa: B008
 ) -> UserDetailsEnvelope:
     async with service_error_handler():
+        # Header() has no default, so FastAPI rejects the request with 422 before this line is
+        # reached whenever the header is missing (verified via TestClient); this narrows the
+        # type for mypy without changing the route's OpenAPI schema.
+        assert x_dm_auth_token is not None
         return await account_api.get_v1_account(x_dm_auth_token=x_dm_auth_token)
 
 
@@ -84,6 +88,10 @@ async def change_email(
     account_api: AccountApi = Depends(get_http_account_api),  # noqa: B008
 ) -> UserEnvelope:
     async with service_error_handler():
+        # Header() has no default, so FastAPI rejects the request with 422 before this line is
+        # reached whenever the header is missing (verified via TestClient); this narrows the
+        # type for mypy without changing the route's OpenAPI schema.
+        assert x_dm_auth_token is not None
         response = await account_api.put_v1_account_email(
             change_email=change_email_data,
             x_dm_auth_token=x_dm_auth_token,
@@ -103,6 +111,10 @@ async def change_password(
     account_api: AccountApi = Depends(get_http_account_api),  # noqa: B008
 ) -> UserEnvelope:
     async with service_error_handler():
+        # Header() has no default, so FastAPI rejects the request with 422 before this line is
+        # reached whenever the header is missing (verified via TestClient); this narrows the
+        # type for mypy without changing the route's OpenAPI schema.
+        assert x_dm_auth_token is not None
         response = await account_api.put_v1_account_password(
             change_password=change_password_data,
             x_dm_auth_token=x_dm_auth_token,
@@ -152,6 +164,10 @@ async def logout(
     login_api: LoginApi = Depends(get_http_login_api),  # noqa: B008
 ) -> dict:
     async with service_error_handler():
+        # Header() has no default, so FastAPI rejects the request with 422 before this line is
+        # reached whenever the header is missing (verified via TestClient); this narrows the
+        # type for mypy without changing the route's OpenAPI schema.
+        assert x_dm_auth_token is not None
         response = await login_api.delete_v1_account_login(
             x_dm_auth_token=x_dm_auth_token,
         )
@@ -168,6 +184,10 @@ async def logout_all(
     login_api: LoginApi = Depends(get_http_login_api),  # noqa: B008
 ) -> dict:
     async with service_error_handler():
+        # Header() has no default, so FastAPI rejects the request with 422 before this line is
+        # reached whenever the header is missing (verified via TestClient); this narrows the
+        # type for mypy without changing the route's OpenAPI schema.
+        assert x_dm_auth_token is not None
         response = await login_api.delete_v1_account_login_all(
             x_dm_auth_token=x_dm_auth_token,
         )
