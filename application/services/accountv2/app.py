@@ -12,9 +12,9 @@ from application.clients.http.dm_api_account.models.api_models import (
     UserEnvelope,
 )
 from application.dependency.dependency import get_account_service
-from application.services.account.exceptions import AuthorizationError, EmailNotRegisteredError
-from application.services.account.schema import UserSchema
-from application.services.account.service import AccountService
+from application.services.accountv2.exceptions import AuthorizationError, EmailNotRegisteredError
+from application.services.accountv2.schema import UserSchema
+from application.services.accountv2.service import AccountService
 
 app = FastAPI(title="Account API")
 router = APIRouter(prefix="/account", tags=["Account"])

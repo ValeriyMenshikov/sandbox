@@ -2,7 +2,7 @@ from sqlalchemy import delete, select, update
 
 from application.clients.db.pg.dm.orm_models import User
 from application.data_access.pg.base_repositoty import BaseRepository
-from application.services.account.schema import UserSchema
+from application.services.accountv2.schema import UserSchema
 
 
 class AccountRepository(BaseRepository):

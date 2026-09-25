@@ -19,9 +19,9 @@ from application.clients.smtp.client import MailClient, mail_client
 from application.data_access.ch.access import get_ch_client, get_ch_connection
 from application.data_access.pg.access import get_repository
 from application.data_access.redis.access import get_redis_connection
-from application.services.account.repository.account_cache import AccountCache
-from application.services.account.repository.account_repository import AccountRepository
-from application.services.account.service import AccountService
+from application.services.accountv2.repository.account_cache import AccountCache
+from application.services.accountv2.repository.account_repository import AccountRepository
+from application.services.accountv2.service import AccountService
 from application.services.admin.repository.admin_repository import AdminRepository
 from application.services.admin.service import AdminService
 from application.services.register.repository.register_analytics import RegisterAnalytics
