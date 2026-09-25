@@ -1,0 +1,16 @@
+{
+  "_label": "HARNESS EXAMPLE ONLY -- not a real dm contract. Exists solely to unit-test tests/contract/helper.py (see tests/unit/contract/test_contract_helper.py). Real contracts land under docs/contracts/ starting with the phases that own them; do not treat this shape as authoritative for any endpoint.",
+  "status_code": 200,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": {
+    "id": "11111111-1111-1111-1111-111111111111",
+    "name": "harness-example",
+    "created_at": "2020-01-01T00:00:00Z",
+    "items": [
+      {"id": "item-1", "value": 1},
+      {"id": "item-2", "value": 2}
+    ]
+  }
+}

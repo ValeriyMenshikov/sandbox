@@ -46,6 +46,13 @@ pytest = "^9.1.1"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+# e2e tests need a live `docker compose` stack; deselected by default so a developer with no
+# Docker running never sees one fail. Run them explicitly with `-m e2e` (this overrides the
+# default), e.g. `poetry run pytest tests/e2e -m e2e -v`. See tests/e2e/conftest.py.
+addopts = "-m 'not e2e'"
+markers = [
+    "e2e: needs a live docker-compose stack (deselected by default, opt in with -m e2e)",
+]
 
 [tool.ruff]
 line-length = 120
