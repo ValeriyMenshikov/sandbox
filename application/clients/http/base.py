@@ -49,7 +49,7 @@ class BaseClient:
             return rest_response
 
         log.info(
-            "Request",
+            f"Request: {method} {self.host}{path}",
             event="Request",
             method=method,
             host=self.host,
@@ -62,7 +62,7 @@ class BaseClient:
 
         curl = Curlify(rest_response.request).to_curl()
         log.info(
-            "Response",
+            f"Response: {method} {self.host}{path} -> {rest_response.status_code}",
             event="Response",
             status_code=rest_response.status_code,
             headers=rest_response.headers,
