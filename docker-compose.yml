@@ -59,20 +59,22 @@ services:
   #
   # migrations/ch/01_create_tables.py creates the `sandbox` ClickHouse
   # database + `user_registration_events` table used by register analytics.
-  # migrations/pg/ is currently an EMPTY package — PG migrations (users,
-  # activation/reset tokens) are Фаза 2 work, see
-  # docs/superpowers/plans/2026-09-25-unified-sandbox-master-plan.md:208.
-  # This service already depends on postgres being healthy so Фаза 2 can
-  # drop a pg migration runner in here without touching docker-compose.yml
-  # again.
+  # migrations/pg/01_create_account_tables.py (Фаза 2 Task 2) creates the
+  # `Users` and `Tokens` tables every later PG-touching task depends on —
+  # see docs/superpowers/plans/2026-09-25-unified-sandbox-master-plan.md:208.
   # ---------------------------------------------------------------------
   migration:
     container_name: 'sandbox-migration'
     build: .
-    command: ["poetry", "run", "python", "migrations/ch/01_create_tables.py"]
+    command: ["sh", "-c", "poetry run python migrations/ch/01_create_tables.py && poetry run python migrations/pg/01_create_account_tables.py"]
     environment:
       - PYTHONPATH=/app
       - CH_HOST=clickhouse
+      # Settings.DB_HOST defaults to the external BASE_HOST IP (see
+      # application/settings.py), not the in-network "postgres" hostname —
+      # without this override migrations/pg/01_create_account_tables.py
+      # would dial out to that external host instead of sandbox-postgres.
+      - DB_HOST=postgres
     volumes:
       - ./migrations:/app/migrations:ro
     depends_on:
