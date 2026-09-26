@@ -26,7 +26,7 @@ app = FastAPI(title="Account API (native)")
 router = APIRouter(tags=["Account"])
 
 
-@router.post("/account", status_code=status.HTTP_201_CREATED)
+@router.post("/", status_code=status.HTTP_201_CREATED)
 @fastapi_inject
 async def register(registration: Registration, account_service: AccountService, response: Response) -> Response:
     try:
@@ -40,7 +40,7 @@ async def register(registration: Registration, account_service: AccountService, 
     return response
 
 
-@router.get("/account", response_model=UserEnvelope)
+@router.get("/", response_model=UserEnvelope)
 @fastapi_inject
 async def get_current(
     account_service: AccountService, x_dm_auth_token: Annotated[Optional[str], Header()] = None
@@ -53,7 +53,7 @@ async def get_current(
         return _problem(401, "User must be authenticated")
 
 
-@router.post("/account/password", response_model=UserEnvelope)
+@router.post("/password", response_model=UserEnvelope)
 @fastapi_inject
 async def reset_password(request: ResetPasswordRequest, account_service: AccountService) -> UserEnvelope | JSONResponse:
     try:
@@ -62,7 +62,7 @@ async def reset_password(request: ResetPasswordRequest, account_service: Account
         return _validation_problem(exc.errors)
 
 
-@router.put("/account/password", response_model=UserEnvelope)
+@router.put("/password", response_model=UserEnvelope)
 @fastapi_inject
 async def change_password(
     request: ChangePasswordRequest,
@@ -81,7 +81,7 @@ async def change_password(
         return _validation_problem({"old_password": ["Invalid"]})
 
 
-@router.put("/account/email", response_model=UserEnvelope)
+@router.put("/email", response_model=UserEnvelope)
 @fastapi_inject
 async def change_email(request: ChangeEmailRequest, account_service: AccountService) -> UserEnvelope | JSONResponse:
     try:
@@ -99,7 +99,7 @@ async def change_email(request: ChangeEmailRequest, account_service: AccountServ
 # (with `token="password"` / `token="email"`), which is exactly what happened here before this was
 # reordered (same bug as dm_app.py's `activate`, caught by tests/unit/contract/test_account_contracts.py
 # for the dm-surface router; see test_sandbox_app.py for this router's regression coverage).
-@router.put("/account/{token}", response_model=UserEnvelope)
+@router.put("/{token}", response_model=UserEnvelope)
 @fastapi_inject
 async def activate(token: str, account_service: AccountService) -> UserEnvelope | JSONResponse:
     try:
@@ -108,7 +108,7 @@ async def activate(token: str, account_service: AccountService) -> UserEnvelope 
         return _problem(410, "Activation token is invalid! Address the technical support for further assistance")
 
 
-@router.post("/account/login", response_model=UserEnvelope)
+@router.post("/login", response_model=UserEnvelope)
 @fastapi_inject
 async def login(
     credentials: LoginCredentials, account_service: AccountService, response: Response
@@ -123,7 +123,7 @@ async def login(
     return envelope
 
 
-@router.delete("/account/login", status_code=204)
+@router.delete("/login", status_code=204)
 @fastapi_inject
 async def logout(
     account_service: AccountService, x_dm_auth_token: Annotated[Optional[str], Header()] = None
@@ -137,7 +137,7 @@ async def logout(
     return Response(status_code=204)
 
 
-@router.delete("/account/login/all", status_code=204)
+@router.delete("/login/all", status_code=204)
 @fastapi_inject
 async def logout_all(
     account_service: AccountService, x_dm_auth_token: Annotated[Optional[str], Header()] = None

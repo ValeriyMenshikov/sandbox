@@ -1,6 +1,7 @@
 import sys
 from unittest.mock import AsyncMock
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from application.di import DI
@@ -30,12 +31,12 @@ def test_sandbox_surface_register_and_login_are_reachable() -> None:
 
     fake_service.register.return_value = None
     registration_payload = {"login": "alice", "email": "a@b.invalid", "password": "longenough"}
-    register_response = client.post("/account", json=registration_payload)
+    register_response = client.post("/", json=registration_payload)
     assert register_response.status_code == 201
 
     envelope = UserEnvelope(resource=User(user_id="u1", login="alice", email="a@b.invalid", activated=True))
     fake_service.login.return_value = (envelope, "tok")
-    login_response = client.post("/account/login", json={"login": "alice", "password": "x", "remember_me": False})
+    login_response = client.post("/login", json={"login": "alice", "password": "x", "remember_me": False})
     assert login_response.status_code == 200
     assert login_response.headers["X-Dm-Auth-Token"] == "tok"
 
@@ -58,7 +59,7 @@ def test_change_password_route_is_not_shadowed_by_activate_token_route() -> None
     fake_service.change_password_by_token.return_value = envelope
 
     response = client.put(
-        "/account/password",
+        "/password",
         json={"login": "alice", "token": "sometoken", "newPassword": "verylongpassword"},
     )
 
@@ -82,7 +83,7 @@ def test_change_email_route_is_not_shadowed_by_activate_token_route() -> None:
     fake_service.change_email.return_value = envelope
 
     response = client.put(
-        "/account/email",
+        "/email",
         json={"login": "alice", "password": "secret", "email": "new@e.invalid"},
     )
 
@@ -90,3 +91,26 @@ def test_change_email_route_is_not_shadowed_by_activate_token_route() -> None:
     assert response.json()["resource"]["email"] == "new@e.invalid"
     fake_service.change_email.assert_awaited_once_with("alice", "secret", "new@e.invalid")
     fake_service.activate.assert_not_called()
+
+
+def test_mounted_under_main_app_style_composition_is_reachable_at_plain_account_path() -> None:
+    """Regression test for account_app's mount-point path handling.
+
+    account_app's routes must be relative to its own mount point, not repeat "/account" --
+    main.py mounts it via `main_app.mount("/account", account_app)`, so a route that ALSO
+    hardcodes "/account" internally becomes unreachable at the real, intended plain "/account"
+    path (this bug shipped in Task 13 and was only caught by a live e2e run, precisely because
+    every other test in this file talks to `account_app` directly, bypassing the mount).
+    """
+    fake_service = AsyncMock(spec=AccountService)
+    DI.mock(AccountService, fake_service)
+    sys.modules.pop("application.services.account.app", None)
+    from application.services.account.app import app as account_app
+
+    composed = FastAPI()
+    composed.mount("/account", account_app)
+    client = TestClient(composed)
+
+    fake_service.register.return_value = None
+    response = client.post("/account", json={"login": "alice", "email": "a@b.invalid", "password": "longenough"})
+    assert response.status_code == 201
