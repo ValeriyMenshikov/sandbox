@@ -88,9 +88,10 @@ services:
         condition: service_healthy
 
   # ---------------------------------------------------------------------
-  # Consumer placeholders — application/consumers/{mail,search_indexer,
-  # notifications,kafka_register}.py do not exist yet. Declaring them here
-  # (with `profiles: [consumers]`) makes the target topology visible and
+  # Consumer placeholders — application/consumers/{search_indexer,
+  # notifications,kafka_register}.py do not exist yet (mail.py landed in
+  # Фаза 2 Task 8). Declaring the not-yet-implemented ones here (with
+  # `profiles: [consumers]`) makes the target topology visible and
   # documented without starting them: services outside the active profile
   # set are skipped entirely by `docker compose up`, so a missing module
   # can't crash-loop a cold start. Run with
@@ -103,6 +104,11 @@ services:
     command: ["poetry", "run", "python", "-m", "application.consumers.mail"]
     environment:
       - SMTP_HOST=mailhog
+      # Settings.RABBIT_HOST already defaults to "rabbitmq" (application/settings.py), matching
+      # this compose network's service name, so this override is not load-bearing -- added anyway
+      # for consistency with every other consumer service here explicitly stating every setting
+      # it depends on (see `api`, `consumer-kafka-register`).
+      - RABBIT_HOST=rabbitmq
     depends_on:
       rabbitmq:
         condition: service_healthy
