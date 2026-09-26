@@ -30,3 +30,15 @@ class UserDetails(BaseModel):
     login: str
     email: str
     activated: bool
+
+
+class ResetPasswordRequest(BaseModel):
+    login: str
+    email: str
+
+
+class ChangePasswordRequest(BaseModel):
+    login: str
+    token: str | None = None
+    old_password: str | None = None
+    new_password: str

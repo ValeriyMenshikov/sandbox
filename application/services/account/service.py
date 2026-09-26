@@ -15,7 +15,14 @@ from application.services.account.exceptions import (
 )
 from application.services.account.repository.account_repository import AccountRepository
 from application.services.account.repository.session_repository import SessionRepository
-from application.services.account.schema import LoginCredentials, Registration, User, UserEnvelope
+from application.services.account.schema import (
+    ChangePasswordRequest,
+    LoginCredentials,
+    Registration,
+    ResetPasswordRequest,
+    User,
+    UserEnvelope,
+)
 from application.services.account.security import decode_auth_token, encode_auth_token, hash_password, verify_password
 
 TOKEN_TYPE_ACTIVATION = 0
@@ -41,6 +48,20 @@ def _is_valid_email(value: str) -> bool:
     # which is itself just a permissive regex, not a full RFC-5322 parser. Matching "permissive"
     # matters more here than matching exactly which edge cases it accepts.
     return "@" in value and "." in value.split("@")[-1] and not value.startswith("@")
+
+
+def _crop_middle(part: str) -> str:
+    first = part[:2]
+    last = part[-1] if part else ""
+    return f"{first}..{last}"
+
+
+def _obfuscate_email(email: str) -> str:
+    # Byte-for-byte port of dm's `Obfuscate()` extension method
+    # (Services/DM.Services.Mail.Sender/AddressObfuscationExtensions.cs): crops EACH `@`-part
+    # (local AND domain) to `firstTwoChars + ".." + lastChar`. "a@b.com" -> "a..a@b..m". This is
+    # NOT the same as only masking the local part -- the domain gets cropped too.
+    return "@".join(_crop_middle(part) for part in email.split("@"))
 
 
 class AccountService(NotSingletonClient):
@@ -227,5 +248,127 @@ class AccountService(NotSingletonClient):
                 login=user.Login,  # type: ignore[arg-type]
                 email=user.Email,  # type: ignore[arg-type]
                 activated=user.Activated,  # type: ignore[arg-type]
+            )
+        )
+
+    async def reset_password(self, request: ResetPasswordRequest) -> UserEnvelope:
+        if not request.login:
+            raise ValidationFailedError({"login": ["Empty"]})
+        user = await self._account_repository.get_by_login(request.login)
+        if user is None:
+            raise ValidationFailedError({"login": ["Invalid"]})
+        if not request.email:
+            raise ValidationFailedError({"email": ["Empty"]})
+        if request.email.lower() != user.Email.lower():  # type: ignore[union-attr]
+            raise ValidationFailedError({"email": ["Invalid"]})
+
+        token = await self._account_repository.create_token(user.UserId, token_type=TOKEN_TYPE_PASSWORD_CHANGE)  # type: ignore[arg-type]
+        await self._rabbit_client.publish(
+            "dm.mail.sending",
+            "",
+            mail.build_reset_email(user.Login, user.Email, str(token.TokenId)),  # type: ignore[arg-type]
+        )
+        return UserEnvelope(
+            resource=User(
+                user_id=str(user.UserId),
+                login=user.Login,  # type: ignore[arg-type]
+                email=user.Email,  # type: ignore[arg-type]
+                activated=user.Activated,  # type: ignore[arg-type]
+            ),
+            metadata={"email": _obfuscate_email(user.Email)},  # type: ignore[arg-type]
+        )
+
+    async def change_password_by_token(self, request: ChangePasswordRequest) -> UserEnvelope:
+        # Deliberately does NOT touch `self._session_repository` -- see Review Focus note below.
+        if not request.token:
+            raise ValidationFailedError({"token": ["Empty"]})
+        try:
+            token_uuid = uuid.UUID(request.token)
+        except ValueError:
+            raise ValidationFailedError({"token": ["Invalid"]}) from None
+        if not request.new_password or len(request.new_password) < 6:
+            raise ValidationFailedError({"new_password": ["Empty" if not request.new_password else "Short"]})
+
+        found = await self._account_repository.find_valid_token(
+            token_uuid,
+            token_type=TOKEN_TYPE_PASSWORD_CHANGE,
+            created_since=datetime.now(timezone.utc) - timedelta(days=1),
+        )
+        if found is None:
+            raise ValidationFailedError({"token": ["Invalid"]})
+
+        await self._account_repository.set_password(found.UserId, hash_password(request.new_password))  # type: ignore[arg-type]
+        await self._account_repository.mark_token_removed(found.TokenId)  # type: ignore[arg-type]
+
+        user = await self._account_repository.get_by_id(found.UserId)  # type: ignore[arg-type]
+        assert user is not None
+        return UserEnvelope(
+            resource=User(
+                user_id=str(user.UserId),
+                login=user.Login,  # type: ignore[arg-type]
+                email=user.Email,  # type: ignore[arg-type]
+                activated=user.Activated,  # type: ignore[arg-type]
+            )
+        )
+
+    async def change_password_authenticated(self, auth_token: str, request: ChangePasswordRequest) -> UserEnvelope:
+        # `request.login` is intentionally never read -- Review Focus item 3.
+        if not request.old_password:
+            raise ValidationFailedError({"old_password": ["Empty"]})
+        if not request.new_password or len(request.new_password) < 6:
+            raise ValidationFailedError({"new_password": ["Empty" if not request.new_password else "Short"]})
+
+        user_id, session_id = await self._require_session(auth_token)
+        user = await self._account_repository.get_by_id(uuid.UUID(user_id))
+        assert user is not None
+        if not verify_password(request.old_password, user.PasswordHash):  # type: ignore[arg-type]
+            raise ValidationFailedError({"old_password": ["Invalid"]})
+
+        await self._account_repository.set_password(user.UserId, hash_password(request.new_password))  # type: ignore[arg-type]
+        # Matches dm: PasswordChangeService.Change() always calls
+        # `authenticationService.LogoutElsewhere()` -- for an AUTHENTICATED request this keeps
+        # only the current session and removes every other one (AuthenticationService.cs:153-163).
+        # The unauthenticated token-reset flow above deliberately does NOT do this (see its note).
+        await self._session_repository.remove_sessions_except(user_id, session_id)
+        return UserEnvelope(
+            resource=User(
+                user_id=str(user.UserId),
+                login=str(user.Login),  # type: ignore[arg-type]
+                email=str(user.Email),  # type: ignore[arg-type]
+                activated=bool(user.Activated),  # type: ignore[arg-type]
+            )
+        )
+
+    async def change_email(self, login: str, password: str, new_email: str) -> UserEnvelope:
+        if not login:
+            raise ValidationFailedError({"login": ["Empty"]})
+        user = await self._account_repository.get_by_login(login)
+        if user is None:
+            raise ValidationFailedError({"login": ["Invalid"]})
+        if not password:
+            raise ValidationFailedError({"password": ["Empty"]})
+        if not verify_password(password, user.PasswordHash):  # type: ignore[arg-type]
+            raise ValidationFailedError({"password": ["Invalid"]})
+        if not new_email:
+            raise ValidationFailedError({"email": ["Empty"]})
+        if not _is_valid_email(new_email):
+            raise ValidationFailedError({"email": ["Invalid"]})
+
+        await self._account_repository.set_email_and_deactivate(user.UserId, new_email)  # type: ignore[arg-type]
+        token = await self._account_repository.create_token(user.UserId, token_type=TOKEN_TYPE_ACTIVATION)  # type: ignore[arg-type]
+        await self._rabbit_client.publish(
+            "dm.mail.sending",
+            "",
+            mail.build_activation_email(user.Login, new_email, str(token.TokenId)),  # type: ignore[arg-type]
+        )
+
+        refreshed = await self._account_repository.get_by_id(user.UserId)  # type: ignore[arg-type]
+        assert refreshed is not None
+        return UserEnvelope(
+            resource=User(
+                user_id=str(refreshed.UserId),
+                login=refreshed.Login,  # type: ignore[arg-type]
+                email=refreshed.Email,  # type: ignore[arg-type]
+                activated=refreshed.Activated,  # type: ignore[arg-type]
             )
         )
