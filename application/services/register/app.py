@@ -11,19 +11,17 @@ from fastapi import (
 from starlette.responses import JSONResponse
 
 from application.clients.brokers.kafka.producer import KafkaProducer
-from application.clients.http.dm_api_account.apis.account_api import (
-    AccountApi,
-    Registration,
-)
-from application.clients.http.dm_api_account.models.api_models import UserEnvelope
+from application.clients.http.dm_api_account.apis.account_api import Registration
 from application.dependency.dependency import (
-    get_http_account_api,
     get_kafka_producer,
     get_register_service,
 )
+from application.dependency.fastapi_di import fastapi_inject
+from application.services.account.exceptions import ActivationTokenInvalidError
+from application.services.account.schema import UserEnvelope
+from application.services.account.service import AccountService
 from application.services.register.exceptions import RegistrationError
 from application.services.register.service import RegisterService
-from application.utils import service_error_handler
 
 app = FastAPI(title="Register API")
 router = APIRouter(prefix="/user", tags=["Account"])
@@ -92,13 +90,15 @@ async def async_register(
     summary="Подтвердить регистрацию",
     description="Метод для подтверждения регистрации пользователя с помощью токена из письма.",
 )
-async def activate(
-    token: str,
-    account_api: AccountApi = Depends(get_http_account_api),  # noqa: B008
-) -> UserEnvelope:
-    async with service_error_handler():
-        response = await account_api.put_v1_account_token_with_http_info(token=token)
-        return UserEnvelope.model_validate_json(response.content)
+@fastapi_inject
+async def activate(token: str, account_service: AccountService) -> UserEnvelope:
+    try:
+        return await account_service.activate(token)
+    except ActivationTokenInvalidError:
+        raise HTTPException(
+            status_code=410,
+            detail="Activation token is invalid! Address the technical support for further assistance",
+        ) from None
 
 
 app.include_router(router)

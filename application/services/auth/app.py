@@ -1,14 +1,11 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Response, status
+from fastapi import APIRouter, FastAPI, Header, HTTPException, Response, status
 
-from application.clients.http.dm_api_account.apis.login_api import LoginApi
-from application.clients.http.dm_api_account.models.api_models import (
-    LoginCredentials,
-    UserEnvelope,
-)
-from application.dependency.dependency import get_http_login_api
-from application.utils import service_error_handler
+from application.dependency.fastapi_di import fastapi_inject
+from application.services.account.exceptions import ForbiddenError, UnauthenticatedError, WrongCredentialsError
+from application.services.account.schema import LoginCredentials, UserEnvelope
+from application.services.account.service import AccountService
 
 app = FastAPI(title="Auth API")
 
@@ -23,17 +20,16 @@ router = APIRouter(
     summary="Авторизация",
     description="Метод для авторизации пользователя",
 )
-async def auth(
-    login_credentials: LoginCredentials,
-    login_api: LoginApi = Depends(get_http_login_api),  # noqa: B008
-) -> UserEnvelope:
-    async with service_error_handler():
-        response = await login_api.post_v1_account_login_with_http_info(login_credentials=login_credentials)
-    if response.status_code == 200:
-        response_data = UserEnvelope.model_validate_json(response.content)
-        response_data.metadata = {"token": response.headers.get("x-dm-auth-token")}
-        return response_data
-    raise HTTPException(status_code=response.status_code, detail=response.text)
+@fastapi_inject
+async def auth(login_credentials: LoginCredentials, account_service: AccountService) -> UserEnvelope:
+    try:
+        envelope, token = await account_service.login(login_credentials)
+    except WrongCredentialsError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={exc.field: [exc.message]}) from None
+    except ForbiddenError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=exc.detail) from None
+    envelope.metadata = {"token": token}
+    return envelope
 
 
 @router.delete(
@@ -41,12 +37,15 @@ async def auth(
     summary="Выход",
     description="Метод для выхода пользователя",
 )
+@fastapi_inject
 async def logout(
+    account_service: AccountService,
     token: Annotated[str, Header(description="Авторизационный токен")],
-    login_api: LoginApi = Depends(get_http_login_api),  # noqa: B008
 ) -> Response:
-    async with service_error_handler(status_code=status.HTTP_401_UNAUTHORIZED):
-        await login_api.delete_v1_account_login_with_http_info(x_dm_auth_token=token)
+    try:
+        await account_service.logout(token)
+    except UnauthenticatedError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthenticated") from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -55,12 +54,15 @@ async def logout(
     summary="Выход",
     description="Метод для выхода пользователя со всех устройств",
 )
+@fastapi_inject
 async def logout_all(
+    account_service: AccountService,
     token: Annotated[str, Header(description="Авторизационный токен")],
-    login_api: LoginApi = Depends(get_http_login_api),  # noqa: B008
 ) -> Response:
-    async with service_error_handler(status_code=status.HTTP_401_UNAUTHORIZED):
-        await login_api.delete_v1_account_login_all_with_http_info(x_dm_auth_token=token)
+    try:
+        await account_service.logout_all(token)
+    except UnauthenticatedError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthenticated") from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
