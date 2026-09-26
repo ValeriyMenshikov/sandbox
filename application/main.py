@@ -24,6 +24,15 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     # exist and was commented out.
     await DI.connect()
 
+    # WARNING: these consumers call the live external dm HTTP proxy (application/settings.py's
+    # HTTP_API_ACCOUNT, currently pointed at a real, non-local server) with ZERO gating, the moment a
+    # message lands on `register-events`/`register-events-errors` -- regardless of whether the
+    # `profiles`-gated standalone `consumer-kafka-register` compose service is running. This is why: a
+    # test that only produces to `register-events` (e.g. to prove Kafka wiring) is NOT safe by itself --
+    # this in-process consumer will pick it up and call the real external server. To test registration
+    # safely, mock `account_api`/`login_api` at the RegisterService/AccountService boundary; never rely on
+    # "nothing is listening on that topic" as a safety argument while this app is running.
+    # (Incident record: .superpowers/sdd/2026-09-25-unified-sandbox-master-plan/progress.md, "P1-6 ... INCIDENT")
     kafka_register_consumer = await get_kafka_register_consumer()
     kafka_retry_register_consumer = await get_kafka_retry_register_consumer()
     register = asyncio.create_task(kafka_register_consumer.registration_consume())

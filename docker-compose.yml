@@ -20,6 +20,7 @@ services:
       - DB_HOST=postgres
       - CH_HOST=clickhouse
       - SMTP_HOST=mailhog
+      - HTTP_MAILHOG=http://mailhog:8025/
       # Settings default (CACHE_HOST = "redis-sandbox") happens to match
       # the `cache` container_name, so this only "worked" by coincidence —
       # renaming that container would kill api at boot with SystemExit.
