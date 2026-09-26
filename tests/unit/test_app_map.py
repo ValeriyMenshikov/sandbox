@@ -3,9 +3,10 @@
 `application/main.py` mounts every `APP_MAP` entry at `/{key}`, so a key *is* a URL prefix on
 the sandbox surface (`:8085`). This test exists specifically to catch an accidental rename: the
 plan (Фаза 1, bullet 5) renamed the own `account` service to `accountV2` to free the `account`
-name for the native dm-equivalent implementation landing in Фаза 2. If a future change silently
-renames a key -- including re-colliding `accountV2` back to `account`, or touching
-`dm_api_account`/`dm_api_forum` ahead of their own phases -- this test fails fast instead of the
+name for the native dm-equivalent implementation, which Фаза 2 Task 13 then landed --
+`dm_api_account`'s old APP_MAP slot is now served by the native `account` app instead. If a
+future change silently renames a key -- including re-colliding `accountV2` back to `account`,
+or touching `dm_api_forum` ahead of its own phase -- this test fails fast instead of the
 breakage surfacing only against a live stack.
 
 No infrastructure is required: importing `application` resolves every service's FastAPI `app`
@@ -24,7 +25,7 @@ EXPECTED_APP_MAP_KEYS = {
     "accountV2",
     "broker",
     "admin",
-    "dm_api_account",
+    "account",
     "dm_api_forum",
 }
 
@@ -33,12 +34,12 @@ def test_app_map_keys_are_pinned() -> None:
     assert set(APP_MAP.keys()) == EXPECTED_APP_MAP_KEYS
 
 
-def test_app_map_account_key_was_freed_for_phase_2() -> None:
-    """`account` is deliberately absent: Фаза 2 reclaims it for the native dm-equivalent."""
-    assert "account" not in APP_MAP
+def test_app_map_account_key_now_serves_the_native_implementation() -> None:
+    """Фаза 2 Task 13 reclaimed `account` for the native dm-equivalent app."""
+    assert "account" in APP_MAP
+    assert "dm_api_account" not in APP_MAP
 
 
-def test_app_map_dm_prefixes_were_not_renamed_ahead_of_their_phase() -> None:
-    """`dm_api_account` (Фаза 2) and `dm_api_forum` (Фаза 4) rename later -- not here."""
-    assert "dm_api_account" in APP_MAP
+def test_app_map_dm_forum_prefix_was_not_renamed_ahead_of_its_phase() -> None:
+    """`dm_api_forum` (Фаза 4) renames later -- not here."""
     assert "dm_api_forum" in APP_MAP
