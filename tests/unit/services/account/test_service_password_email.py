@@ -152,3 +152,75 @@ def test_change_password_by_token_does_not_touch_sessions() -> None:
     )
 
     sessions.remove_sessions_except.assert_not_awaited()
+
+
+def test_change_email_with_unknown_login_fails_invalid() -> None:
+    repo = AsyncMock()
+    repo.get_by_login.return_value = None
+    service = _service(repo)
+
+    with pytest.raises(ValidationFailedError) as excinfo:
+        asyncio.run(service.change_email(login="nouser", password="whatever", new_email="a@b.invalid"))
+
+    assert excinfo.value.errors == {"login": ["Invalid"]}
+
+
+def test_change_email_with_wrong_password_fails_invalid_on_password_field() -> None:
+    repo = AsyncMock()
+    user = AsyncMock()
+    user.PasswordHash = "irrelevant-for-this-test"
+    repo.get_by_login.return_value = user
+    service = _service(repo)
+
+    with patch("application.services.account.service.verify_password", return_value=False):
+        with pytest.raises(ValidationFailedError) as excinfo:
+            asyncio.run(service.change_email(login="realuser", password="wrongpass", new_email="a@b.invalid"))
+
+    assert excinfo.value.errors == {"password": ["Invalid"]}
+
+
+def test_change_email_with_invalid_new_email_format_fails_invalid() -> None:
+    repo = AsyncMock()
+    user = AsyncMock()
+    user.PasswordHash = "irrelevant-for-this-test"
+    repo.get_by_login.return_value = user
+    service = _service(repo)
+
+    with patch("application.services.account.service.verify_password", return_value=True):
+        with pytest.raises(ValidationFailedError) as excinfo:
+            asyncio.run(service.change_email(login="realuser", password="correct", new_email="not-an-email"))
+
+    assert excinfo.value.errors == {"email": ["Invalid"]}
+
+
+def test_change_email_success_deactivates_and_publishes_activation_email() -> None:
+    repo = AsyncMock()
+    user = AsyncMock()
+    user.UserId = uuid.uuid4()
+    user.Login = "alice"
+    user.PasswordHash = "irrelevant-for-this-test"
+    repo.get_by_login.return_value = user
+    token = AsyncMock()
+    token.TokenId = uuid.uuid4()
+    repo.create_token.return_value = token
+    refreshed = AsyncMock()
+    refreshed.UserId = user.UserId
+    refreshed.Login = "alice"
+    refreshed.Email = "new@example.invalid"
+    refreshed.Activated = False
+    repo.get_by_id.return_value = refreshed
+    rabbit = AsyncMock()
+    service = AccountService(
+        account_repository=repo, rabbit_client=rabbit, kafka_producer=AsyncMock(), session_repository=AsyncMock()
+    )
+
+    with patch("application.services.account.service.verify_password", return_value=True):
+        envelope = asyncio.run(service.change_email(login="alice", password="correct", new_email="new@example.invalid"))
+
+    repo.set_email_and_deactivate.assert_awaited_once_with(user.UserId, "new@example.invalid")
+    repo.create_token.assert_awaited_once_with(user.UserId, token_type=0)
+    rabbit.publish.assert_awaited_once()
+    exchange_name, routing_key, body = rabbit.publish.call_args.args
+    assert exchange_name == "dm.mail.sending"
+    assert f"activate/{token.TokenId}" in body["body"]
+    assert envelope.resource.activated is False
