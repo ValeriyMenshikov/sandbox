@@ -18,6 +18,8 @@ from application.clients.smtp.client import MailClient, mail_client
 from application.data_access.ch.access import get_ch_client, get_ch_connection
 from application.data_access.pg.access import get_repository
 from application.data_access.redis.access import get_redis_connection
+from application.di import DI
+from application.services.account.service import AccountService as NativeAccountService
 from application.services.accountv2.repository.account_cache import AccountCache
 from application.services.accountv2.repository.account_repository import AccountRepository
 from application.services.accountv2.service import AccountService
@@ -117,13 +119,39 @@ async def get_kafka_producer(settings: Annotated[Settings, Depends(get_settings)
     return kafka_producer
 
 
+# Resolved once, here, at import time -- same pattern as `kafka_producer`/`mail_client`/
+# `redis_client`/etc. above (each resolved once in its own defining module and then imported
+# already-built). `DI.resolve()` raises `ConnectError` once `DI.connect()` has run
+# (`application/main.py`'s lifespan calls it at startup, before any request is served), so it
+# cannot be called from inside `get_account_service_for_register()`'s body: that function is
+# reached via `Depends()` on every live `POST /user/register` request, i.e. always *after*
+# `DI.connect()` has already run. Resolving here, at module import (which happens while
+# `application/main.py` is still building `APP_MAP`, well before the lifespan's `DI.connect()`
+# call), avoids that -- exactly mirroring how `application/services/account/app.py`'s own
+# `@fastapi_inject`-decorated routes resolve their `AccountService` once at decoration time
+# instead of per-request.
+_native_account_service_for_register = DI.resolve(NativeAccountService)
+
+
+async def get_account_service_for_register() -> NativeAccountService:
+    """Return the `AccountService` instance for the `register`/`auth`/Kafka-consumer call sites.
+
+    `AccountService` is a `NotSingletonClient` DI type, normally resolved via `fastapi_inject`/
+    `DI.inject` inside the account app's own router -- this factory exists so the OLD
+    `Depends()`-based `register`/`auth` services (not yet migrated, Task 17) and the plain
+    async factory functions below can obtain one too. Returns the single instance resolved at
+    import time above (see that comment for why this can't call `DI.resolve()` itself).
+    """
+    return _native_account_service_for_register
+
+
 async def get_register_service(
     kafka_producer: Annotated[KafkaProducer, Depends(get_kafka_producer)],
-    account_api: AccountApi = Depends(get_http_account_api),  # noqa: B008
+    account_service: NativeAccountService = Depends(get_account_service_for_register),  # noqa: B008
     register_analytics: RegisterAnalytics = Depends(register_analytics_repository),  # noqa: B008
 ) -> RegisterService:
     return RegisterService(
-        account_api=account_api, register_analytics=register_analytics, kafka_producer=kafka_producer
+        account_service=account_service, register_analytics=register_analytics, kafka_producer=kafka_producer
     )
 
 
@@ -131,10 +159,10 @@ async def get_kafka_register_consumer() -> KafkaRegisterConsumer:
     settings = get_settings()
     ch = await get_ch_client()
     kafka_producer = await get_kafka_producer(settings=settings)
-    account_api = await get_http_account_api(settings=settings)
+    account_service = await get_account_service_for_register()
     register_analitycs = await register_analytics_repository(ch_connection=ch, settings=settings)
     register_service = await get_register_service(
-        account_api=account_api, register_analytics=register_analitycs, kafka_producer=kafka_producer
+        account_service=account_service, register_analytics=register_analitycs, kafka_producer=kafka_producer
     )
     return KafkaRegisterConsumer(
         register_service=register_service,
@@ -151,10 +179,10 @@ async def get_kafka_retry_register_consumer() -> KafkaRetryRegisterConsumer:
     settings = get_settings()
     ch = await get_ch_client()
     kafka_producer = await get_kafka_producer(settings=settings)
-    account_api = await get_http_account_api(settings=settings)
+    account_service = await get_account_service_for_register()
     register_analitycs = await register_analytics_repository(ch_connection=ch, settings=settings)
     register_service = await get_register_service(
-        account_api=account_api, register_analytics=register_analitycs, kafka_producer=kafka_producer
+        account_service=account_service, register_analytics=register_analitycs, kafka_producer=kafka_producer
     )
     return KafkaRetryRegisterConsumer(
         register_service=register_service,
