@@ -48,6 +48,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      mongo:
+        condition: service_healthy
 
   # ---------------------------------------------------------------------
   # migration — one-shot job, adapted from dm's DM/docker-compose.yml
