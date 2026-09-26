@@ -130,9 +130,15 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
-    # Implemented in Фаза 2 (master-plan.md:208). Today this consumer still
-    # runs as an asyncio task inside the `api` lifespan (application/main.py) —
-    # do not start both at once once this is implemented.
+    # Implemented in Фаза 2 (master-plan.md:208): register-events/register-events-errors →
+    # consumers/kafka_register.py, matching consumer-mail's pattern. The module now exists
+    # (application/consumers/kafka_register.py); the `api` service's lifespan no longer runs
+    # this consumer in-process, so this is the only place it runs.
+    # NOTE: this consumer's RegisterService still forwards to the live external dm HTTP
+    # proxy by default (HTTP_API_ACCOUNT/HTTP_API_LOGIN, application/settings.py) if this
+    # profiled service is ever actually started -- see kafka_register.py's own note. That
+    # pathway is scheduled for deletion in a later task in this same phase ("Task 16: Delete
+    # the dm_api_account proxy"), not this one.
 
   consumer-search-indexer:
     container_name: 'sandbox-consumer-search-indexer'

@@ -1,14 +1,9 @@
-import asyncio
 import contextlib
 from typing import AsyncGenerator
 
 from fastapi import FastAPI
 
 from application import APP_MAP
-from application.dependency.dependency import (
-    get_kafka_register_consumer,
-    get_kafka_retry_register_consumer,
-)
 from application.di import DI
 from application.grpc import grpc_server
 from application.services.account.dm_app import dm_router
@@ -25,20 +20,16 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     # exist and was commented out.
     await DI.connect()
 
-    # WARNING: these consumers call the live external dm HTTP proxy (application/settings.py's
-    # HTTP_API_ACCOUNT, currently pointed at a real, non-local server) with ZERO gating, the moment a
-    # message lands on `register-events`/`register-events-errors` -- regardless of whether the
-    # `profiles`-gated standalone `consumer-kafka-register` compose service is running. This is why: a
-    # test that only produces to `register-events` (e.g. to prove Kafka wiring) is NOT safe by itself --
-    # this in-process consumer will pick it up and call the real external server. To test registration
-    # safely, mock `account_api`/`login_api` at the RegisterService/AccountService boundary; never rely on
-    # "nothing is listening on that topic" as a safety argument while this app is running.
-    # (Incident record: .superpowers/sdd/2026-09-25-unified-sandbox-master-plan/progress.md, "P1-6 ... INCIDENT")
-    kafka_register_consumer = await get_kafka_register_consumer()
-    kafka_retry_register_consumer = await get_kafka_retry_register_consumer()
-    register = asyncio.create_task(kafka_register_consumer.registration_consume())
-    retry = asyncio.create_task(kafka_retry_register_consumer.retry_registration_consume())
-
+    # `register-events`/`register-events-errors` consumption used to run as an in-process
+    # asyncio task right here, with zero gating -- the moment a message landed on either
+    # topic, this app made a real outbound HTTP call to the live external dm proxy, whether
+    # or not that was wanted (incident record: .superpowers/sdd/2026-09-25-unified-sandbox-
+    # master-plan/progress.md, "P1-6 ... INCIDENT"). That consumer now runs only in the
+    # separately-started, profile-gated `consumer-kafka-register` compose service
+    # (`application/consumers/kafka_register.py`), matching `consumer-mail`'s established
+    # pattern: nothing here starts it, so a plain `docker compose up`/running this app under
+    # test no longer triggers it. See `kafka_register.py` for the (still open) caveat about
+    # that container's own default settings.
     interceptors: list = []
     async with (
         grpc_server(_app, interceptors),
@@ -46,10 +37,6 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         try:
             yield
         finally:
-            register.cancel()
-            retry.cancel()
-            await kafka_register_consumer.close_connection()
-            await kafka_retry_register_consumer.close_connection()
             await DI.disconnect()
 
 

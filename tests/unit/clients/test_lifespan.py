@@ -10,13 +10,17 @@ all of them.
 
 The real `application.main` module is exercised directly (`main_module.lifespan`), but
 `DI` is swapped for a fresh `Dependencies()` instance for the duration of the test, and
-the two Kafka consumer factories plus the gRPC server context manager are replaced with
-no-op fakes. Those three pieces are pre-existing, unrelated machinery this task does
-not touch (real broker/gRPC I/O, `NotSingletonClient`-agnostic composition of
-`RegisterService`) -- exercising them for real is out of scope and would require a
-live Kafka broker and gRPC upstream. What is under test here is exactly the DI wiring
-this task adds: `await DI.connect()` before the consumer tasks start, `await
-DI.disconnect()` after they are cancelled.
+the gRPC server context manager is replaced with a no-op fake (real gRPC I/O is
+pre-existing, unrelated machinery this task does not touch). What is under test here is
+exactly the DI wiring this task adds: `await DI.connect()` before the app starts serving,
+`await DI.disconnect()` after it stops.
+
+Note: `main.lifespan` no longer starts the `register-events`/`register-events-errors`
+Kafka consumers in-process (that moved to the standalone, profile-gated
+`application/consumers/kafka_register.py` entrypoint -- see that module and
+`docker-compose.yml`'s `consumer-kafka-register` service), so this test no longer needs
+to fake `get_kafka_register_consumer`/`get_kafka_retry_register_consumer`; `main_module`
+does not even import those names anymore.
 """
 
 import asyncio
@@ -33,23 +37,6 @@ from application.data_access.ch.access import ClickHouseClient
 from application.data_access.pg.access import PgClient
 from application.data_access.redis.access import RedisClient
 from application.di.core import Dependencies
-
-
-class _FakeConsumer:
-    """Stands in for KafkaRegisterConsumer/KafkaRetryRegisterConsumer.
-
-    Its `*_consume` coroutines block until cancelled, mirroring the real consumers'
-    `async for message in self.consumer` loop without needing a live broker.
-    """
-
-    def __init__(self) -> None:
-        self.close_connection = AsyncMock()
-
-    async def registration_consume(self) -> None:
-        await asyncio.Event().wait()
-
-    async def retry_registration_consume(self) -> None:
-        await asyncio.Event().wait()
 
 
 @contextlib.asynccontextmanager
@@ -72,8 +59,6 @@ def test_lifespan_connects_and_disconnects_every_di_client(monkeypatch: pytest.M
     )
 
     monkeypatch.setattr(main_module, "DI", fresh_deps)
-    monkeypatch.setattr(main_module, "get_kafka_register_consumer", AsyncMock(return_value=_FakeConsumer()))
-    monkeypatch.setattr(main_module, "get_kafka_retry_register_consumer", AsyncMock(return_value=_FakeConsumer()))
     monkeypatch.setattr(main_module, "grpc_server", _fake_grpc_server)
 
     assert pg_client.engine is None
