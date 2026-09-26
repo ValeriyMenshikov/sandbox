@@ -9,7 +9,12 @@ from application.services.account.service import AccountService
 
 
 def _service(account_repository: AsyncMock) -> AccountService:
-    return AccountService(account_repository=account_repository, rabbit_client=AsyncMock(), kafka_producer=AsyncMock())
+    return AccountService(
+        account_repository=account_repository,
+        rabbit_client=AsyncMock(),
+        kafka_producer=AsyncMock(),
+        session_repository=AsyncMock(),
+    )
 
 
 def test_activate_with_nonexistent_token_raises_gone_equivalent() -> None:

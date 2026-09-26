@@ -17,3 +17,16 @@ class User(BaseModel):
 class UserEnvelope(BaseModel):
     resource: User
     metadata: dict | None = None
+
+
+class LoginCredentials(BaseModel):
+    login: str
+    password: str
+    remember_me: bool = False
+
+
+class UserDetails(BaseModel):
+    user_id: str
+    login: str
+    email: str
+    activated: bool

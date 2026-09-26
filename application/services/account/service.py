@@ -3,15 +3,20 @@ from datetime import datetime, timedelta, timezone
 
 from application.clients.brokers.kafka.producer import KafkaProducer
 from application.clients.brokers.rabbit.producer import RabbitClient
+from application.clients.db.pg.dm.orm_models import User as OrmUser
 from application.di.types import NotSingletonClient
 from application.services.account import mail
 from application.services.account.exceptions import (
     ActivationTokenInvalidError,
+    ForbiddenError,
+    UnauthenticatedError,
     ValidationFailedError,
+    WrongCredentialsError,
 )
 from application.services.account.repository.account_repository import AccountRepository
-from application.services.account.schema import Registration, User, UserEnvelope
-from application.services.account.security import hash_password
+from application.services.account.repository.session_repository import SessionRepository
+from application.services.account.schema import LoginCredentials, Registration, User, UserEnvelope
+from application.services.account.security import decode_auth_token, encode_auth_token, hash_password, verify_password
 
 TOKEN_TYPE_ACTIVATION = 0
 TOKEN_TYPE_PASSWORD_CHANGE = 1
@@ -21,6 +26,14 @@ _SHORT = "Short"
 _LONG = "Long"
 _TAKEN = "Taken"
 _INVALID = "Invalid"
+
+PERSISTENT_SESSION_LIFETIME = timedelta(days=30)
+NON_PERSISTENT_SESSION_LIFETIME = timedelta(days=1)
+SLIDING_REFRESH_WINDOW = timedelta(minutes=20)
+
+ACCESS_POLICY_FULL_BAN = 1 << 2  # matches dm's AccessPolicy.FullBan flag value exactly (verified
+# against Services/DM.Services.Core/Dto/Enums/AccessPolicy.cs: NotSpecified=0, DemocraticBan=1<<0,
+# FullBan=1<<2, ChatBan=1<<3, RestrictContentEditing=1<<4 -- NOT a sequential 1,2,3,4 assignment)
 
 
 def _is_valid_email(value: str) -> bool:
@@ -36,10 +49,12 @@ class AccountService(NotSingletonClient):
         account_repository: AccountRepository,
         rabbit_client: RabbitClient,
         kafka_producer: KafkaProducer,
+        session_repository: SessionRepository,
     ) -> None:
         self._account_repository = account_repository
         self._rabbit_client = rabbit_client
         self._kafka_producer = kafka_producer
+        self._session_repository = session_repository
 
     async def register(self, registration: Registration) -> None:
         errors: dict[str, list[str]] = {}
@@ -108,6 +123,103 @@ class AccountService(NotSingletonClient):
         await self._account_repository.mark_token_removed(found.TokenId)  # type: ignore[arg-type]
 
         user = await self._account_repository.get_by_id(found.UserId)  # type: ignore[arg-type]
+        assert user is not None
+        return UserEnvelope(
+            resource=User(
+                user_id=str(user.UserId),
+                login=user.Login,  # type: ignore[arg-type]
+                email=user.Email,  # type: ignore[arg-type]
+                activated=user.Activated,  # type: ignore[arg-type]
+            )
+        )
+
+    async def login_credentials_check(self, login: str, password: str) -> OrmUser:
+        """Raises WrongCredentialsError/ForbiddenError; returns the matched user on success.
+
+        Split out from `login()` so it's independently testable against the exact dm error
+        ordering: not-found -> inactive -> removed -> banned -> wrong-password.
+        """
+        user = await self._account_repository.get_by_login(login)
+        if user is None:
+            raise WrongCredentialsError(
+                field="login",
+                message="There are no users found with this login. Maybe there was a typo?",
+            )
+        if not user.Activated:
+            raise ForbiddenError("User is inactive. Address the technical support for more details")
+        if user.IsRemoved:
+            raise ForbiddenError("User is removed. Address the technical support for more details")
+        if user.AccessPolicy & ACCESS_POLICY_FULL_BAN:
+            raise ForbiddenError("User is banned. Address the technical support for more details")
+        if not verify_password(password, user.PasswordHash):  # type: ignore[arg-type]
+            raise WrongCredentialsError(
+                field="login",
+                message="The password is incorrect. Did you forget to switch the keyboard?",
+            )
+        return user
+
+    async def login(self, credentials: LoginCredentials) -> tuple[UserEnvelope, str]:
+        user = await self.login_credentials_check(credentials.login, credentials.password)
+
+        session_id = str(uuid.uuid4())
+        lifetime = PERSISTENT_SESSION_LIFETIME if credentials.remember_me else NON_PERSISTENT_SESSION_LIFETIME
+        expiration = datetime.now(timezone.utc) + lifetime
+        await self._session_repository.add_session(
+            str(user.UserId), session_id, expiration, persistent=credentials.remember_me
+        )
+
+        token = encode_auth_token(str(user.UserId), session_id)
+        envelope = UserEnvelope(
+            resource=User(
+                user_id=str(user.UserId),
+                login=user.Login,  # type: ignore[arg-type]
+                email=user.Email,  # type: ignore[arg-type]
+                activated=user.Activated,  # type: ignore[arg-type]
+            )
+        )
+        return envelope, token
+
+    async def _require_session(self, auth_token: str) -> tuple[str, str]:
+        decoded = decode_auth_token(auth_token)
+        if decoded is None:
+            raise UnauthenticatedError()
+        user_id, session_id = decoded
+        session = await self._session_repository.find_session(user_id, session_id)
+        if session is None:
+            raise UnauthenticatedError()
+
+        if not session["persistent"] and session["expiration_date"] < datetime.now(timezone.utc):
+            # Matches dm's AuthenticationService.Authenticate(authToken): a non-persistent
+            # session past its ExpirationDate is dead, not just "not found yet" -- reject it
+            # AND clean it up rather than leaving it to rot in Mongo forever.
+            await self._session_repository.remove_session(user_id, session_id)
+            raise UnauthenticatedError()
+
+        await self._session_repository.refresh_session_if_near_expiry(
+            user_id,
+            session_id,
+            near_expiry_window=SLIDING_REFRESH_WINDOW,
+            # Extend from the session's OWN expiration, not from "now" -- dm's sliding refresh
+            # is `session.ExpirationDate + sessionRefreshDelta` (AuthenticationService.cs:120),
+            # a 20-minute nudge, not a fresh full-length window.
+            new_expiration=session["expiration_date"] + SLIDING_REFRESH_WINDOW,
+        )
+        return user_id, session_id
+
+    async def logout(self, auth_token: str) -> None:
+        decoded = decode_auth_token(auth_token)
+        if decoded is None:
+            raise UnauthenticatedError()
+        user_id, session_id = decoded
+        await self._session_repository.remove_session(user_id, session_id)
+
+    async def logout_all(self, auth_token: str) -> None:
+        user_id, session_id = await self._require_session(auth_token)
+        await self._session_repository.remove_sessions_except(user_id, session_id)
+
+    async def get_current(self, auth_token: str) -> UserEnvelope:
+        user_id, _ = await self._require_session(auth_token)
+        user = await self._account_repository.get_by_id(uuid.UUID(user_id))
         assert user is not None
         return UserEnvelope(
             resource=User(

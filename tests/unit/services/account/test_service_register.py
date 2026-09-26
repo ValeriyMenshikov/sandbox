@@ -11,7 +11,10 @@ from application.services.account.service import AccountService
 
 def _service(account_repository: AsyncMock, rabbit_client: AsyncMock, kafka_producer: AsyncMock) -> AccountService:
     return AccountService(
-        account_repository=account_repository, rabbit_client=rabbit_client, kafka_producer=kafka_producer
+        account_repository=account_repository,
+        rabbit_client=rabbit_client,
+        kafka_producer=kafka_producer,
+        session_repository=AsyncMock(),
     )
 
 
