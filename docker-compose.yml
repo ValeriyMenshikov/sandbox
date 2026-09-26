@@ -124,25 +124,30 @@ services:
     environment:
       - KAFKA_URL=kafka:19092
       - CH_HOST=clickhouse
+      - DB_HOST=postgres
+      - RABBIT_HOST=rabbitmq
     depends_on:
       kafka:
         condition: service_healthy
       clickhouse:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
     # Implemented in Фаза 2 (master-plan.md:208): register-events/register-events-errors →
     # consumers/kafka_register.py, matching consumer-mail's pattern. The module now exists
     # (application/consumers/kafka_register.py); the `api` service's lifespan no longer runs
     # this consumer in-process, so this is the only place it runs.
-    # `postgres` (and DB_HOST) intentionally NOT depended on: kafka_register.py now only
-    # connects `KafkaProducer` + `ClickHouseClient` directly (not the blanket `DI.connect()`),
-    # and nothing in get_kafka_register_consumer's/get_kafka_retry_register_consumer's actual
-    # dependency chain (RegisterService -> AccountApi/RegisterAnalytics) touches Postgres --
-    # AccountApi/LoginApi are HTTP clients hitting an external server, not a local DB connection.
-    # NOTE: this consumer's RegisterService still forwards to the live external dm HTTP
-    # proxy by default (HTTP_API_ACCOUNT/HTTP_API_LOGIN, application/settings.py) if this
-    # profiled service is ever actually started -- see kafka_register.py's own note. That
-    # pathway is scheduled for deletion in a later task in this same phase ("Task 16: Delete
-    # the dm_api_account proxy"), not this one.
+    # `postgres`/`rabbitmq` ARE depended on (added back): as of Task 16, `RegisterService`
+    # calls the native `AccountService.register()` instead of the `dm_api_account` HTTP proxy,
+    # and `AccountService.register()` needs `AccountRepository` (Postgres, via `PgClient`) and
+    # `RabbitClient` (publishes the activation email). kafka_register.py now resolves/connects
+    # `PgClient`/`RabbitClient` directly alongside `KafkaProducer`/`ClickHouseClient` (still not
+    # the blanket `DI.connect()` -- see that file's own note). The old external-HTTP-call risk
+    # this comment used to disclose (forwarding to a live external dm server via
+    # HTTP_API_ACCOUNT/HTTP_API_LOGIN) is gone: `RegisterService`'s dependency chain no longer
+    # calls `AccountApi`/`LoginApi` at all.
 
   consumer-search-indexer:
     container_name: 'sandbox-consumer-search-indexer'
