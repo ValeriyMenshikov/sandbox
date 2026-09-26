@@ -1,0 +1,10 @@
+{
+  "_label": "dm PUT /v1/account/{token} invalid-token response, derived from C# source (AccountController.cs:60-66, ActivationService.cs:35-50)",
+  "status_code": 410,
+  "body": {
+    "type": "about:blank",
+    "title": "Activation token is invalid! Address the technical support for further assistance",
+    "status": 410,
+    "detail": "Activation token is invalid! Address the technical support for further assistance"
+  }
+}

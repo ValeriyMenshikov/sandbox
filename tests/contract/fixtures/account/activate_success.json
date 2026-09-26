@@ -1,0 +1,13 @@
+{
+  "_label": "dm PUT /v1/account/{token} success response, derived from C# source, not a live capture",
+  "status_code": 200,
+  "body": {
+    "resource": {
+      "userId": "11111111-1111-1111-1111-111111111111",
+      "login": "alice",
+      "email": "alice@example.invalid",
+      "activated": true
+    },
+    "metadata": null
+  }
+}

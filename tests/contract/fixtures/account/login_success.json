@@ -1,0 +1,14 @@
+{
+  "_label": "dm POST /v1/account/login success response, derived from C# source, not a live capture",
+  "status_code": 200,
+  "headers": {"x-dm-auth-token": "the-real-token"},
+  "body": {
+    "resource": {
+      "userId": "11111111-1111-1111-1111-111111111111",
+      "login": "alice",
+      "email": "alice@example.invalid",
+      "activated": true
+    },
+    "metadata": null
+  }
+}

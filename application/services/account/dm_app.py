@@ -65,16 +65,6 @@ async def register(registration: Registration, account_service: AccountService, 
     return response
 
 
-@dm_router.put("/v1/account/{token}", response_model=UserEnvelope)
-@fastapi_inject
-async def activate(token: str, account_service: AccountService) -> UserEnvelope | JSONResponse:
-    try:
-        envelope = await account_service.activate(token)
-    except ActivationTokenInvalidError:
-        return _problem(410, "Activation token is invalid! Address the technical support for further assistance")
-    return envelope
-
-
 @dm_router.get("/v1/account", response_model=UserEnvelope)
 @fastapi_inject
 async def get_current(
@@ -123,6 +113,24 @@ async def change_email(request: ChangeEmailRequest, account_service: AccountServ
         return await account_service.change_email(request.login, request.password, request.email)
     except ValidationFailedError as exc:
         return _validation_problem(exc.errors)
+
+
+# Registered AFTER the other `PUT /v1/account/...` routes above (`password`, `email`), not before
+# them, even though the C# source (AccountController.cs:61) declares `{token}` first. ASP.NET
+# Core's router matches by segment *specificity* -- a literal segment always outranks a `{token}`
+# parameter regardless of declaration order -- but Starlette's router matches in *registration*
+# order with no specificity ranking. Registering this before the literal routes would make
+# `PUT /v1/account/password` and `PUT /v1/account/email` both get silently swallowed by this
+# handler (with `token="password"` / `token="email"`), which is exactly what happened here before
+# this was reordered (caught by tests/unit/contract/test_account_contracts.py).
+@dm_router.put("/v1/account/{token}", response_model=UserEnvelope)
+@fastapi_inject
+async def activate(token: str, account_service: AccountService) -> UserEnvelope | JSONResponse:
+    try:
+        envelope = await account_service.activate(token)
+    except ActivationTokenInvalidError:
+        return _problem(410, "Activation token is invalid! Address the technical support for further assistance")
+    return envelope
 
 
 @dm_router.post("/v1/account/login", response_model=UserEnvelope)

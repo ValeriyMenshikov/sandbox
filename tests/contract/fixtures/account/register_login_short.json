@@ -1,0 +1,10 @@
+{
+  "_label": "dm POST /v1/account login-too-short response, derived from C# source, not a live capture",
+  "status_code": 400,
+  "body": {
+    "type": "https://tools.ietf.org/html/rfc7231#section-6.5.1",
+    "title": "One or more validation errors occurred.",
+    "status": 400,
+    "errors": {"login": ["Short"]}
+  }
+}

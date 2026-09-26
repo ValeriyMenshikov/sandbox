@@ -1,0 +1,10 @@
+{
+  "_label": "dm POST /v1/account/login inactive-user response, derived from C# source (LoginApiService.cs:63-69)",
+  "status_code": 403,
+  "body": {
+    "type": "about:blank",
+    "title": "User is inactive. Address the technical support for more details",
+    "status": 403,
+    "detail": "User is inactive. Address the technical support for more details"
+  }
+}

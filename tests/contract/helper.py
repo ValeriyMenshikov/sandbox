@@ -57,7 +57,17 @@ class ContractResponse(Protocol):
     """
 
     status_code: int
-    headers: Mapping[str, str]
+
+    # Declared as a read-only `@property`, not a plain attribute: mypy checks plain Protocol
+    # attributes invariantly, and `httpx.Response.headers` is an `httpx.Headers`
+    # (a `MutableMapping[str, str]` subclass, not literally `Mapping[str, str]`) -- a plain
+    # attribute here would make `httpx.Response` fail this Protocol despite the module docstring
+    # above claiming it "already satisfies this". A `@property` member is checked covariantly,
+    # so any `Mapping[str, str]`-compatible type (including `httpx.Headers`) actually matches.
+    @property
+    def headers(self) -> Mapping[str, str]:
+        """Return the response headers."""
+        ...
 
     def json(self) -> Any:
         """Return the parsed JSON body."""
