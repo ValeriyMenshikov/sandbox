@@ -38,6 +38,24 @@ class Settings(BaseSettings):
     KAFKA_REGISTER_TOPIC: str = "register-events"
     KAFKA_REGISTER_TOPIC_ERROR: str = "register-events-errors"
 
+    MONGO_HOST: str = "mongo"
+    MONGO_PORT: int = 27017
+    MONGO_DB: str = "sandbox"
+
+    RABBIT_HOST: str = "rabbitmq"
+    RABBIT_PORT: int = 5672
+    RABBIT_USER: str = "guest"
+    RABBIT_PASSWORD: str = "guest"
+
+    WEB_URL: str = "http://localhost:5050/"
+
+    # Fernet key for the account auth-token codec. This MUST be a real generated key in any
+    # shared/deployed environment (`Fernet.generate_key()`), not this literal placeholder --
+    # override via the FERNET_KEY env var. A fixed dev-only default keeps local `docker compose up`
+    # working without extra setup; it is NOT a secret worth protecting in this teaching sandbox
+    # (no real user data), but it is NOT safe to reuse across separate real deployments either.
+    FERNET_KEY: str = "K2qx1GBaM6LfYXfbiu1OmwWqVYRuvEMEhfXek8wNIvY="
+
     @property
     def db_url(self) -> str:
         return f"{self.DB_DRIVER}://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
@@ -45,3 +63,11 @@ class Settings(BaseSettings):
     @property
     def ch_url(self) -> str:
         return f"http://{self.CH_HOST}:{self.CH_PORT}/"
+
+    @property
+    def mongo_url(self) -> str:
+        return f"mongodb://{self.MONGO_HOST}:{self.MONGO_PORT}/"
+
+    @property
+    def rabbit_url(self) -> str:
+        return f"amqp://{self.RABBIT_USER}:{self.RABBIT_PASSWORD}@{self.RABBIT_HOST}:{self.RABBIT_PORT}/"

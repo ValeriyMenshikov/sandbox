@@ -25,6 +25,8 @@ services:
       # the `cache` container_name, so this only "worked" by coincidence —
       # renaming that container would kill api at boot with SystemExit.
       - CACHE_HOST=cache
+      - MONGO_HOST=mongo
+      - RABBIT_HOST=rabbitmq
     restart: unless-stopped
     # Measured idle ~127MiB (docker stats, cold-start baseline); capped at
     # 3x that for request/gRPC/DI-client headroom under load.
