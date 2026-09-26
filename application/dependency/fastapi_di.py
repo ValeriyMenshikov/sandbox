@@ -71,7 +71,15 @@ def fastapi_inject(func: F) -> F:
     # type's) annotation eagerly via `get_type_hints`, so nothing string/`ForwardRef`-shaped
     # survives into `__signature__` for FastAPI to fail to resolve against a partial's
     # nonexistent `__globals__`.
-    resolved_hints = typing.get_type_hints(func)
+    #
+    # `include_extras=True` is required here: by default `get_type_hints` strips `Annotated`
+    # metadata, which would silently discard e.g. `Header()`/`Query()` markers from any
+    # `Annotated[Optional[str], Header()] = None`-style parameter that survives into the
+    # rewritten `__signature__` -- FastAPI would then see a bare `Optional[str]` and treat the
+    # parameter as a query param instead of a header. No route decorated with `fastapi_inject`
+    # used `Header()`/`Annotated` before this was caught (task-12's `dm_app.py`'s
+    # `x_dm_auth_token` params are the first), so this never surfaced previously.
+    resolved_hints = typing.get_type_hints(func, include_extras=True)
     original_signature = inspect.signature(injected.func)
     remaining_params = [
         param.replace(annotation=resolved_hints.get(name, param.annotation))

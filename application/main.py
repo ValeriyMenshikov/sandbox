@@ -11,6 +11,7 @@ from application.dependency.dependency import (
 )
 from application.di import DI
 from application.grpc import grpc_server
+from application.services.account.dm_app import dm_router
 
 
 @contextlib.asynccontextmanager
@@ -53,6 +54,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
 
 
 main_app = FastAPI(lifespan=lifespan)
+main_app.include_router(dm_router)
 
 
 for app_name, app in APP_MAP.items():
