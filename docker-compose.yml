@@ -123,17 +123,21 @@ services:
     command: ["poetry", "run", "python", "-m", "application.consumers.kafka_register"]
     environment:
       - KAFKA_URL=kafka:19092
-      - DB_HOST=postgres
       - CH_HOST=clickhouse
     depends_on:
       kafka:
         condition: service_healthy
-      postgres:
+      clickhouse:
         condition: service_healthy
     # Implemented in Фаза 2 (master-plan.md:208): register-events/register-events-errors →
     # consumers/kafka_register.py, matching consumer-mail's pattern. The module now exists
     # (application/consumers/kafka_register.py); the `api` service's lifespan no longer runs
     # this consumer in-process, so this is the only place it runs.
+    # `postgres` (and DB_HOST) intentionally NOT depended on: kafka_register.py now only
+    # connects `KafkaProducer` + `ClickHouseClient` directly (not the blanket `DI.connect()`),
+    # and nothing in get_kafka_register_consumer's/get_kafka_retry_register_consumer's actual
+    # dependency chain (RegisterService -> AccountApi/RegisterAnalytics) touches Postgres --
+    # AccountApi/LoginApi are HTTP clients hitting an external server, not a local DB connection.
     # NOTE: this consumer's RegisterService still forwards to the live external dm HTTP
     # proxy by default (HTTP_API_ACCOUNT/HTTP_API_LOGIN, application/settings.py) if this
     # profiled service is ever actually started -- see kafka_register.py's own note. That
