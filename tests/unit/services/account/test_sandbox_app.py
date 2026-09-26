@@ -38,3 +38,55 @@ def test_sandbox_surface_register_and_login_are_reachable() -> None:
     login_response = client.post("/account/login", json={"login": "alice", "password": "x", "remember_me": False})
     assert login_response.status_code == 200
     assert login_response.headers["X-Dm-Auth-Token"] == "tok"
+
+
+def test_change_password_route_is_not_shadowed_by_activate_token_route() -> None:
+    # Regression test: `PUT /account/{token}` (activate) was registered BEFORE the literal
+    # `PUT /account/password` route. Starlette matches routes in registration order with no
+    # specificity-based ranking (unlike ASP.NET Core), so `PUT /account/password` was silently
+    # swallowed by `activate(token="password")` instead of reaching `change_password`. See
+    # application/services/account/app.py's comment above the `activate` route, and
+    # tests/unit/services/account/test_dm_app.py's sibling `dm_app` bug for the original discovery.
+    fake_service = AsyncMock(spec=AccountService)
+    DI.mock(AccountService, fake_service)
+    sys.modules.pop("application.services.account.app", None)
+    from application.services.account.app import app as account_app
+
+    client = TestClient(account_app)
+
+    envelope = UserEnvelope(resource=User(user_id="u1", login="alice", email="a@b.invalid", activated=True))
+    fake_service.change_password_by_token.return_value = envelope
+
+    response = client.put(
+        "/account/password",
+        json={"login": "alice", "token": "sometoken", "newPassword": "verylongpassword"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["resource"]["userId"] == "u1"
+    fake_service.change_password_by_token.assert_awaited_once()
+    fake_service.activate.assert_not_called()
+
+
+def test_change_email_route_is_not_shadowed_by_activate_token_route() -> None:
+    # Same route-shadowing bug as above, but for the other literal `PUT /account/...` route:
+    # `PUT /account/email` was previously swallowed by `activate(token="email")`.
+    fake_service = AsyncMock(spec=AccountService)
+    DI.mock(AccountService, fake_service)
+    sys.modules.pop("application.services.account.app", None)
+    from application.services.account.app import app as account_app
+
+    client = TestClient(account_app)
+
+    envelope = UserEnvelope(resource=User(user_id="u1", login="alice", email="new@e.invalid", activated=True))
+    fake_service.change_email.return_value = envelope
+
+    response = client.put(
+        "/account/email",
+        json={"login": "alice", "password": "secret", "email": "new@e.invalid"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["resource"]["email"] == "new@e.invalid"
+    fake_service.change_email.assert_awaited_once_with("alice", "secret", "new@e.invalid")
+    fake_service.activate.assert_not_called()
