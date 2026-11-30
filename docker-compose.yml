@@ -1,6 +1,5 @@
 services:
   # api: one app for both surfaces, 8085 (sandbox) and 5051 (dm) go to the same port.
-  # 5050/5052/5055 appear with Фазы 5–7.
   api:
     container_name: 'sandbox'
     build: .
@@ -39,6 +38,17 @@ services:
       mongo:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+
+  # frontend: dm's Vue app (DM.Web.Modern) with stubs for games, chats, polls; nginx forwards /v1 to api
+  frontend:
+    container_name: 'sandbox-frontend'
+    build: ./frontend
+    ports:
+      - '5050:80'
+    mem_limit: 64m
+    depends_on:
+      api:
         condition: service_healthy
 
   # migration: one-shot job before `api` (ClickHouse tables, Postgres account tables).

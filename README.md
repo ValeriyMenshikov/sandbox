@@ -3,11 +3,25 @@
 Зависимости — [uv](https://docs.astral.sh/uv/):
 
 ```bash
-uv sync                 # .venv с зависимостями и dev-группой (pytest, ruff, mypy)
+uv sync                 # .venv с зависимостями и dev-группой (pytest, ruff, mypy, playwright)
 make lint               # ruff + mypy
-uv run pytest           # юнит-тесты; e2e: uv run pytest tests/e2e -m e2e -v
+uv run pytest           # юнит-тесты
 docker compose up -d --build
+docker compose --profile consumers up -d consumer-mail consumer-kafka-register
+uv run playwright install chromium   # один раз, для UI-теста фронтенда
+uv run pytest tests/e2e -m e2e -v    # e2e против поднятого стека
 ```
+
+Что где:
+
+| Порт | Что |
+|---|---|
+| 5050 | фронтенд dm (`frontend/`): аккаунт, форум, профиль; игры, чаты, опросы, отзывы — заглушки |
+| 5051 | dm API `/v1/...`: account, login, fora, topics, forum comments, users |
+| 8085 | sandbox API: `register`, `users`, `auth`, `mail`, `accountV1` (= dm account), `accountV2`, `broker`, `admin`, `forum` (= dm forum) |
+| 50051 | gRPC: `account_proxy.AccountServiceProxy` (dm account.proto), `kafka.KafkaStreamService`, reflection |
+
+Контракты dm — `docs/contracts/`.
 
 Генерация gRPC-кода:
 

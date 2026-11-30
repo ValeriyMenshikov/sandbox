@@ -46,6 +46,7 @@ dev = [
     "types-requests>=2.0.0,<3",
     "types-redis>=4.6.0,<6.0.0",
     "black[jupyter]>=24.4.2,<25",
+    "playwright>=1.49",
 ]
 
 [tool.uv]
