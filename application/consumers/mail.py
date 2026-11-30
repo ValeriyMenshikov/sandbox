@@ -1,8 +1,8 @@
-import asyncio
 import logging
 from email.message import EmailMessage
 
 import aiosmtplib
+from nuke_di import entrypoint
 
 from application.clients.brokers.rabbit.consumer import consume_mail_queue
 from application.clients.brokers.rabbit.producer import RabbitClient
@@ -28,14 +28,6 @@ async def _send(body: dict) -> None:
     logger.info("Sent mail to %s: %s", body["address"], body["subject"])
 
 
-async def main() -> None:
-    client = RabbitClient()
-    await client.connect()
-    try:
-        await consume_mail_queue(client, _send)
-    finally:
-        await client.disconnect()
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
+@entrypoint
+async def main(rabbit_client: RabbitClient) -> None:
+    await consume_mail_queue(rabbit_client, _send)

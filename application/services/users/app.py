@@ -1,12 +1,12 @@
-from fastapi import APIRouter, FastAPI
+from fastapi import FastAPI
+from nuke_di.fastapi import ClientRouter
 
-from application.dependency.fastapi_di import fastapi_inject
 from application.services.users.schema import UsersSchema
 from application.services.users.service import UsersService
 from application.utils import service_error_handler
 
 app = FastAPI(title="Users API")
-router = APIRouter(prefix="/users", tags=["User"])
+router = ClientRouter(prefix="/users", tags=["User"])
 
 
 @router.get(
@@ -15,7 +15,6 @@ router = APIRouter(prefix="/users", tags=["User"])
     description="Метод для получения списка пользователей.",
     response_model_exclude_none=True,
 )
-@fastapi_inject
 async def get_users(
     users_service: UsersService,
     limit: int = 10,
@@ -31,7 +30,6 @@ async def get_users(
     description="Метод для поиска пользователей.",
     response_model_exclude_none=True,
 )
-@fastapi_inject
 async def search_users(
     search: str,
     users_service: UsersService,

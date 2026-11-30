@@ -1,8 +1,9 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional, TypedDict
 
+from nuke_di import Client
+
 from application.clients.db.mongo.access import MongoClient
-from application.di.types import NotSingletonClient
 
 COLLECTION_NAME = "user_sessions"
 
@@ -14,13 +15,8 @@ class SessionDocument(TypedDict):
     invisible: bool
 
 
-class SessionRepository(NotSingletonClient):
-    """Mongo-backed session storage.
-
-    One document per user (`_id` = user_id string), an array of session sub-documents --
-    mirrors dm's `UserSessions` collection shape, using snake_case field names since this
-    is a fresh collection with no legacy readers.
-    """
+class SessionRepository(Client):
+    """Sessions in Mongo: one document per user (`_id` = user id) with an array of sessions, as dm's `UserSessions`."""
 
     def __init__(self, mongo_client: MongoClient) -> None:
         self._mongo_client = mongo_client
@@ -58,12 +54,7 @@ class SessionRepository(NotSingletonClient):
         if user_doc is None or not user_doc.get("sessions"):
             return None
         session = user_doc["sessions"][0]
-        # motor/pymongo decode BSON datetimes as naive by default (CodecOptions.tz_aware is
-        # False), even though every datetime this app ever writes here is a UTC instant.
-        # Normalize on the way out: without this, comparing the returned value against a
-        # `datetime.now(timezone.utc)`-built value either raises `TypeError: can't compare
-        # offset-naive and offset-aware datetimes` (for `<`/`>`) or silently always evaluates
-        # to False (for `==`) -- neither is what any caller wants.
+        # pymongo returns naive datetimes; every stored one is UTC
         if session["expiration_date"].tzinfo is None:
             session["expiration_date"] = session["expiration_date"].replace(tzinfo=timezone.utc)
         return session

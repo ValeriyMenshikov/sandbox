@@ -1,16 +1,15 @@
-from fastapi import APIRouter, FastAPI, HTTPException, Query, Response, status
+from fastapi import FastAPI, HTTPException, Query, Response, status
+from nuke_di.fastapi import ClientRouter
 
 from application.clients.http.mailhog.apis.mailhog_api import MailhogApi
 from application.clients.http.mailhog.models.models import Item, Messages
-from application.dependency.fastapi_di import fastapi_inject
 from application.services.mail.exceptions import MailNotFoundError
 
 app = FastAPI(title="Mail API")
-router = APIRouter(prefix="/mail", tags=["Mail"])
+router = ClientRouter(prefix="/mail", tags=["Mail"])
 
 
 @router.get("/messages")
-@fastapi_inject
 async def get_messages(
     mail_api: MailhogApi,
     limit: int = Query(50, description="Количество необходимых записей", ge=1, le=100),
@@ -20,7 +19,6 @@ async def get_messages(
 
 
 @router.get("/search")
-@fastapi_inject
 async def search(
     mail_api: MailhogApi,
     limit: int = Query(50, description="Количество необходимых записей", ge=1, le=100),
@@ -33,7 +31,6 @@ async def search(
 
 
 @router.delete("/messages", description="Удалить все сообщения")
-@fastapi_inject
 async def delete_messages(
     mail_api: MailhogApi,
 ) -> Response:
@@ -42,7 +39,6 @@ async def delete_messages(
 
 
 @router.delete("/message/{message_id}", description="Удалить сообщение")
-@fastapi_inject
 async def delete_message(
     message_id: str,
     mail_api: MailhogApi,
@@ -55,7 +51,6 @@ async def delete_message(
 
 
 @router.get("/message/{message_id}", description="Получить сообщение")
-@fastapi_inject
 async def get_message(
     message_id: str,
     mail_api: MailhogApi,

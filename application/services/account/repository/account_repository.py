@@ -2,27 +2,18 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
+from nuke_di import Client
 from sqlalchemy import func, select
 
 from application.clients.db.pg.dm.orm_models import Token, User
 from application.data_access.pg.access import PgClient
-from application.di.types import NotSingletonClient
 
 
-class AccountRepository(NotSingletonClient):
-    """Postgres-backed CRUD for `Users`/`Tokens`, the shared foundation of the account/login domain.
+class AccountRepository(Client):
+    """`Users`/`Tokens` in Postgres.
 
-    `orm_models.py`'s `User`/`Token` are mapped with plain `Column(...)` declarations, not
-    SQLAlchemy 2.0's `Mapped[T]` style, so mypy has no way to know an *instance* attribute
-    (`user.Activated`) resolves to `T` rather than the class-level `Column[T]` -- there is no
-    `Mapped[]`/plugin annotation here to tell it otherwise (confirmed: adding
-    `sqlalchemy.ext.mypy.plugin` to `[tool.mypy]` and rerunning changed nothing, so this isn't a
-    missing-config fix). Every attribute *mutation* below (`user.Activated = True`, etc.) is
-    therefore `# type: ignore[assignment]` -- narrowly scoped per line, matching the one
-    precedent already in this codebase (`users_repository.py`'s `# type: ignore[assignment]` on
-    its `select(...)` call). No prior Postgres repository constructed or mutated a `User`/`Token`
-    instance directly (they only `select`/`update`/`delete` by query), so this is the first call
-    site to surface it.
+    The ORM models use plain `Column(...)`, not `Mapped[T]`, so mypy types instance attributes as `Column[T]`:
+    hence the `# type: ignore[assignment]` on every mutation.
     """
 
     def __init__(self, pg_client: PgClient) -> None:

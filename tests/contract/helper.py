@@ -1,36 +1,4 @@
-"""Contract-comparison helper for `tests/contract/`.
-
-Phase 1 scaffolding for phases 2-7: this module gives later work a single place to assert "does
-this live response still match the recorded dm contract" without each phase reinventing diffing
-and volatile-field handling.
-
-`docs/contracts/` (the default fixture directory) does not exist yet -- Фаза 0's plan to capture
-it from a running dm instance was superseded; contracts will instead be derived from the dm C#
-source in later phases. This module is built and unit-tested against harness-example fixtures
-under `tests/contract/fixtures/` (see that directory's `_label` field), not against real dm
-responses.
-
-Fixture file format (JSON)::
-
-    {
-        "_label": "free-form note; ignored by the loader",
-        "status_code": 200,
-        "headers": {"content-type": "application/json"},
-        "body": {"...": "..."}
-    }
-
-Usage::
-
-    from tests.contract.helper import assert_matches_fixture
-
-    response = httpx.get(f"{base_url}/user/register", ...)
-    assert_matches_fixture(
-        response,
-        "register/success.json",              # resolved under fixture_dir
-        header_keys=["content-type"],
-        normalize_paths=["id", "created_at", "items[].token"],
-    )
-"""
+"""Compare an HTTP response with a contract fixture (JSON: `status_code`, `headers`, `body`; `_label` is ignored)."""
 
 from __future__ import annotations
 
@@ -41,8 +9,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-#: Default root fixtures are resolved under when `assert_matches_fixture` is given a bare name.
-#: Phases 2-7 populate this directory; nothing in this module needs to change when they do.
 DEFAULT_FIXTURE_DIR = Path("docs/contracts")
 
 _NORMALIZED_SENTINEL = "<normalized>"
@@ -50,20 +16,11 @@ _MISSING = object()
 
 
 class ContractResponse(Protocol):
-    """Minimal shape a caller's HTTP response object must satisfy.
-
-    `httpx.Response` already satisfies this; the protocol exists so unit tests of this module
-    can pass a lightweight fake instead of making a real request.
-    """
+    """What the helper reads of a response; `httpx.Response` fits."""
 
     status_code: int
 
-    # Declared as a read-only `@property`, not a plain attribute: mypy checks plain Protocol
-    # attributes invariantly, and `httpx.Response.headers` is an `httpx.Headers`
-    # (a `MutableMapping[str, str]` subclass, not literally `Mapping[str, str]`) -- a plain
-    # attribute here would make `httpx.Response` fail this Protocol despite the module docstring
-    # above claiming it "already satisfies this". A `@property` member is checked covariantly,
-    # so any `Mapping[str, str]`-compatible type (including `httpx.Headers`) actually matches.
+    # A property, not an attribute: `httpx.Headers` is a MutableMapping, and properties are checked covariantly
     @property
     def headers(self) -> Mapping[str, str]:
         """Return the response headers."""
@@ -94,12 +51,7 @@ class Fixture:
 
 
 class ContractMismatchError(AssertionError):
-    """Raised by `assert_matches_fixture` when a response does not match its fixture.
-
-    The message is a path-qualified, line-per-difference diff -- see module docstring for an
-    example. Deliberately a plain `AssertionError` subclass so `pytest.raises(AssertionError)`
-    also catches it.
-    """
+    """One line per difference."""
 
 
 @dataclass(frozen=True)
@@ -118,40 +70,12 @@ def assert_matches_fixture(
     header_keys: Sequence[str] = (),
     normalize_paths: Sequence[str] = (),
 ) -> None:
-    """Assert `response` matches the stored fixture, ignoring caller-declared volatile fields.
+    """Assert `response` matches the fixture, a path under `fixture_dir` unless absolute.
 
-    Args:
-        response: an object exposing `.status_code`, `.headers`, `.json()` -- e.g. an
-            `httpx.Response`.
-        fixture: a path (possibly with subdirectories, e.g. `"register/success.json"`) resolved
-            under `fixture_dir`, unless it is itself absolute -- an absolute `fixture` is used
-            as-is and `fixture_dir` is ignored. The decision is purely syntactic
-            (`Path(fixture).is_absolute()`); it never touches the filesystem, so a same-named
-            file that happens to sit in the process's CWD cannot change which fixture loads.
-        fixture_dir: root directory `fixture` is resolved under (see above). Defaults to
-            `docs/contracts`; point it at `tests/contract/fixtures` to test against this
-            module's own harness examples.
-        header_keys: header names to compare (case-insensitive). Headers not listed here are
-            ignored entirely -- most (`date`, `content-length`, ...) are inherently volatile and
-            were never meant to be part of a contract.
-        normalize_paths: dotted/bracketed paths into the JSON body whose *values* are ignored
-            during comparison, e.g. `("id", "user.token", "items[].created_at")`. `[]` masks that
-            field on every element of a list; a bare field name masks only that field, so a
-            wildcard on `items[].id` cannot swallow a sibling like `items[].value` -- masking is
-            leaf-scoped (see `_apply_token`). Both the fixture body and the live body are masked
-            at these paths before diffing, so ids/tokens/timestamps can differ between runs
-            without failing the contract. A path that is absent on one side is simply left alone
-            (its absence is still reported as a normal missing-field mismatch).
-
-    Raises:
-        ContractMismatchError: with one line per difference (status_code, `headers['x']`,
-            `body.foo.bar`, `body.items[2].id`, missing/extra keys, list-length differences).
+    Only `header_keys` are compared (case-insensitive). `normalize_paths` mask volatile body values on both sides,
+    e.g. `("id", "items[].token")`; `[]` means every list item.
     """
     fixture_path = Path(fixture)
-    # Syntactic check, not an I/O-based one: an `.is_file()` probe against the process CWD
-    # would let a stray same-named file there silently short-circuit the fixture_dir lookup.
-    # An absolute path is always used as-is; anything else (including a fixture_dir-relative
-    # nested name like "register/success.json") is joined onto fixture_dir.
     resolved = fixture_path if fixture_path.is_absolute() else Path(fixture_dir) / fixture_path
     stored = Fixture.load(resolved)
 
@@ -236,14 +160,7 @@ def _normalize(body: Any, paths: Sequence[str]) -> Any:
 
 
 def _tokenize(path: str) -> list[str]:
-    """Split a normalize path into tokens: "items[].id" -> ["items", "[]", "id"].
-
-    Only the `[]` "every list item" wildcard is supported -- not a specific index like
-    `items[2].id`. The brief's normalize-path examples only call for masking a field across a
-    whole list; adding index syntax with no test asserting it actually works would be a worse
-    gap than not having it, so an unrecognised bracket contents raises instead of silently
-    doing nothing.
-    """
+    """Split `items[].id` into `items`, `[]`, `id`; only the `[]` wildcard, an index such as `[2]` raises."""
     tokens: list[str] = []
     for part in path.split("."):
         while "[" in part:

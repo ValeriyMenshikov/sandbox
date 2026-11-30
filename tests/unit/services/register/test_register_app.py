@@ -1,31 +1,32 @@
-import sys
+from typing import Iterator
 from unittest.mock import AsyncMock
 
+import pytest
 from fastapi.testclient import TestClient
+from nuke_di import DI
 
-from application.di import DI
+from application.clients.brokers.kafka.producer import KafkaProducer
 from application.services.account.exceptions import ActivationTokenInvalidError
 from application.services.account.schema import User, UserEnvelope
 from application.services.account.service import AccountService
+from application.services.register.app import app
+from application.services.register.service import RegisterService
+from tests.unit.di_app import serve
 
 
-def _client_with_fake_service() -> tuple[TestClient, AsyncMock]:
-    # `@fastapi_inject` resolves `AccountService` via `DI.inject` at DECORATION time -- i.e.
-    # once, whenever `register.app`'s module body first runs -- and bakes the resolved instance
-    # into the route handler's `functools.partial`. Python only executes a module's body on its
-    # FIRST import, so `sys.modules` must be popped before each import to force the module body
-    # (and therefore its `@fastapi_inject` decorator) to re-run against the fresh mock this test
-    # just registered. Same pattern as `tests/unit/services/account/test_dm_app.py`.
+@pytest.fixture
+def fake_account() -> Iterator[tuple[TestClient, AsyncMock]]:
     fake_service = AsyncMock(spec=AccountService)
     DI.mock(AccountService, fake_service)
-    sys.modules.pop("application.services.register.app", None)
-    from application.services.register.app import app
+    # Taken by the app's other routes; mocked so the startup connects no Kafka/ClickHouse
+    DI.mock(RegisterService)
+    DI.mock(KafkaProducer)
+    with TestClient(serve(app)) as client:
+        yield client, fake_service
 
-    return TestClient(app), fake_service
 
-
-def test_activate_success_returns_native_user_envelope() -> None:
-    client, service = _client_with_fake_service()
+def test_activate_success_returns_native_user_envelope(fake_account: tuple[TestClient, AsyncMock]) -> None:
+    client, service = fake_account
     envelope = UserEnvelope(resource=User(user_id="u1", login="alice", email="a@b.invalid", activated=True))
     service.activate.return_value = envelope
 
@@ -35,8 +36,8 @@ def test_activate_success_returns_native_user_envelope() -> None:
     assert response.json()["resource"]["userId"] == "u1"
 
 
-def test_activate_invalid_token_returns_410() -> None:
-    client, service = _client_with_fake_service()
+def test_activate_invalid_token_returns_410(fake_account: tuple[TestClient, AsyncMock]) -> None:
+    client, service = fake_account
     service.activate.side_effect = ActivationTokenInvalidError()
 
     response = client.put("/user/activate", params={"token": "garbage"})

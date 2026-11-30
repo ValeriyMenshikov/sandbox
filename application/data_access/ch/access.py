@@ -1,26 +1,14 @@
-from typing import AsyncGenerator, Optional
+from typing import Optional
 
 import orjson
 from aiochclient import ChClient
 from httpx import AsyncClient, Limits
+from nuke_di import Client
 
-from application.di import DI
-from application.di.types import Client
 from application.settings import Settings
 
 
 class ClickHouseClient(Client):
-    """Singleton wrapping the aiochclient client (itself backed by a pooled httpx.AsyncClient).
-
-    The httpx client keeps a keepalive connection pool, meant to be shared
-    across requests, so this is a singleton `Client`: `connect()` builds the
-    (lazily connecting) client, `disconnect()` closes it. Previously
-    `get_ch_connection()` opened and closed a fresh httpx pool on every
-    request via `async with`; it now reuses this shared pool instead, which
-    is strictly cheaper and matches how `get_ch_client()` (used by the Kafka
-    consumers) already treated the client as long-lived.
-    """
-
     def __init__(self) -> None:
         self.client: Optional[ChClient] = None
 
@@ -40,19 +28,8 @@ class ClickHouseClient(Client):
             await self.client.close()
         self.client = None
 
-
-ch_client = DI.resolve(ClickHouseClient)
-
-
-async def get_ch_connection() -> AsyncGenerator[ChClient, None]:
-    if ch_client.client is None:
-        raise RuntimeError("ClickHouseClient is not connected; DI.connect() must run before serving requests")
-
-    yield ch_client.client
-
-
-async def get_ch_client() -> ChClient:
-    if ch_client.client is None:
-        raise RuntimeError("ClickHouseClient is not connected; DI.connect() must run before serving requests")
-
-    return ch_client.client
+    @property
+    def connection(self) -> ChClient:
+        if self.client is None:
+            raise RuntimeError("ClickHouseClient is not connected; DI.connect() must run before serving requests")
+        return self.client

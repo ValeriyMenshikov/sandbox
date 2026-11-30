@@ -1,15 +1,6 @@
-"""E2E: full account lifecycle through the sandbox HTTP surface.
+"""Register -> activation mail -> activate -> login -> change password -> logout -> login -> logout everywhere.
 
-Register -> read the real activation email from mailhog -> activate -> log in -> change
-password -> log out -> log back in with the new password -> log out of all sessions.
-
-This is an integration property, not a unit-testable one -- it needs the live compose stack
-(api, mailhog, and the actual `consumer-mail` container forwarding the activation email).
-Run explicitly::
-
-    docker compose up -d --build
-    docker compose --profile consumers up -d consumer-mail
-    poetry run pytest tests/e2e/test_account_flow.py -m e2e -v
+Needs the stack and `docker compose --profile consumers up -d consumer-mail`.
 """
 
 import base64
@@ -25,13 +16,7 @@ BASE = "http://localhost:8085"
 
 
 def _decode_message_body(item: dict) -> str:
-    """Decode a mailhog message body per its actual Content-Transfer-Encoding.
-
-    The real activation email template is HTML with Cyrillic text, so the mail
-    library that sends it (correctly) picks `Content-Transfer-Encoding: base64` --
-    mailhog's API returns the raw MIME body, not the decoded text. Assuming a
-    plain-text body here would be a test bug, not an application one.
-    """
+    """Mailhog returns the raw MIME body; the HTML mail with Cyrillic text is base64."""
     body = item["Content"]["Body"]
     encoding = item["Content"]["Headers"].get("Content-Transfer-Encoding", [""])[0].lower()
     if encoding == "base64":
@@ -48,12 +33,7 @@ def _parse_activation_token(email_body: str) -> str:
 def test_full_account_flow(e2e_stack_ready: None) -> None:
     login, password, email = "e2e-flow-user", "e2eFlowPass123", "e2e-flow-user@example.invalid"
 
-    # `follow_redirects=True`: this is the sandbox surface's mount root (main.py mounts
-    # account_app at "/account" via Starlette's Mount, which always requires a trailing slash
-    # to match past the mount prefix) -- a bare POST /account takes one 307 hop to /account/
-    # before reaching the real handler. The redirect preserves method and body (HTTP spec for
-    # 307), so this is safe; every other call in this flow targets a sub-path (/account/login,
-    # /account/password, ...) and never hits this.
+    # POST /account is redirected (307) to the mount root /account/
     register_response = httpx.post(
         f"{BASE}/account", json={"login": login, "email": email, "password": password}, timeout=5, follow_redirects=True
     )

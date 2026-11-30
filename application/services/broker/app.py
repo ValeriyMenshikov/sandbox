@@ -1,12 +1,12 @@
-from fastapi import APIRouter, FastAPI
+from fastapi import FastAPI
+from nuke_di.fastapi import ClientRouter
 from starlette.responses import JSONResponse
 
 from application.clients.brokers.kafka.producer import KafkaProducer
-from application.dependency.fastapi_di import fastapi_inject
 
 app = FastAPI(title="Broker API")
 
-kafka_router = APIRouter(
+kafka_router = ClientRouter(
     prefix="/kafka",
     tags=["Kafka"],
 )
@@ -15,7 +15,6 @@ kafka_router = APIRouter(
 @kafka_router.post(
     path="/send-message",
 )
-@fastapi_inject
 async def kafka_send_message(
     topic: str,
     message: dict,
@@ -25,7 +24,7 @@ async def kafka_send_message(
     return JSONResponse(status_code=201, content={"message": "Message has been sent"})
 
 
-rabbit_router = APIRouter(
+rabbit_router = ClientRouter(
     prefix="/rabbit-mq",
     tags=["RabbitMQ"],
 )

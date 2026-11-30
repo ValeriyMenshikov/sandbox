@@ -1,21 +1,4 @@
-"""`AccountRepository`: Postgres-backed Users/Tokens CRUD used across the account/login domain.
-
-Each test opens its own connected `PgClient` via `_repo()` (an `@asynccontextmanager`, not the
-brief's plain `PgClient()` call) and disconnects it in a `finally` -- `PgClient.session()` raises
-`RuntimeError` until `connect()` has run (see `application/data_access/pg/access.py` and
-`tests/unit/clients/test_pg_client.py::test_session_raises_before_di_connects`), so a bare
-`PgClient()` construction with no `connect()` would fail every test here before it got anywhere
-near a query. This mirrors Task 4's `test_session_repository.py` precedent for `MongoClient`
-(construct the real client, `connect()`, use it, `disconnect()` in `finally`) rather than the
-brief's literal (uncallable) snippet.
-
-Requires a live Postgres reachable via `Settings().db_url` with the `Users`/`Tokens` tables
-already created (`poetry run python migrations/pg/01_create_account_tables.py`) -- see
-`docker-compose.yml`'s `postgres` service. `Settings.DB_HOST` defaults to a remote `BASE_HOST`,
-not `localhost`; running against a local `docker compose up -d postgres` requires
-`DB_HOST=localhost` in the environment (the `postgres` service's compose hostname does not
-resolve from the host machine -- same friction Task 4 documented for `MONGO_HOST`).
-"""
+"""Needs a live Postgres with the account tables (`migrations/pg/01_create_account_tables.py`)."""
 
 import asyncio
 import uuid
@@ -27,11 +10,7 @@ from typing import Any, cast
 from application.data_access.pg.access import PgClient
 from application.services.account.repository.account_repository import AccountRepository
 
-# `User.UserId`/`Token.TokenId` are mapped via plain `Column(...)` (not `Mapped[T]`), so mypy
-# sees instance access as `Column[UUID]`, not `UUID` -- see account_repository.py's class
-# docstring for the full explanation. `cast()` right after each `create_user`/`create_token`
-# documents the real runtime type once per test instead of an `# type: ignore[arg-type]` at
-# every one of `AccountRepository`'s uuid.UUID-typed call sites below.
+# The ORM ids are typed `Column[UUID]` for mypy: hence the `cast()` after create_user/create_token
 
 TokenType_ACTIVATION = 0
 TokenType_PASSWORD_CHANGE = 1
@@ -112,7 +91,7 @@ def test_set_email_and_deactivate() -> None:
             refreshed = await repo.get_by_id(user_id)
             assert refreshed is not None
             assert refreshed.Email == new_email
-            assert refreshed.Activated is False  # matches dm: email change forces re-activation
+            assert refreshed.Activated is False  # as in dm, a new email needs re-activation
 
     _run(_body())
 
@@ -168,6 +147,6 @@ def test_mark_token_removed_excludes_it_from_find_valid_token() -> None:
                 token_type=TokenType_ACTIVATION,
                 created_since=datetime.now(timezone.utc) - timedelta(days=2),
             )
-            assert found is None  # deliberate improvement over dm's activation flow -- see Task 9
+            assert found is None
 
     _run(_body())

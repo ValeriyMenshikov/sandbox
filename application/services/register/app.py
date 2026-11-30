@@ -1,22 +1,15 @@
 import json
-from typing import Annotated
 
 from fastapi import (
-    APIRouter,
-    Depends,
     FastAPI,
     HTTPException,
     status,
 )
+from nuke_di.fastapi import ClientRouter
 from starlette.responses import JSONResponse
 
 from application.clients.brokers.kafka.producer import KafkaProducer
 from application.clients.http.dm_api_account.apis.account_api import Registration
-from application.dependency.dependency import (
-    get_kafka_producer,
-    get_register_service,
-)
-from application.dependency.fastapi_di import fastapi_inject
 from application.services.account.exceptions import ActivationTokenInvalidError
 from application.services.account.schema import UserEnvelope
 from application.services.account.service import AccountService
@@ -24,7 +17,7 @@ from application.services.register.exceptions import RegistrationError
 from application.services.register.service import RegisterService
 
 app = FastAPI(title="Register API")
-router = APIRouter(prefix="/user", tags=["Account"])
+router = ClientRouter(prefix="/user", tags=["Account"])
 
 
 @router.post(
@@ -39,7 +32,7 @@ router = APIRouter(prefix="/user", tags=["Account"])
 )
 async def register(
     registration: Registration,
-    register_service: RegisterService = Depends(get_register_service),  # noqa: B008
+    register_service: RegisterService,
 ) -> JSONResponse:
     try:
         await register_service.register(registration=registration)
@@ -66,7 +59,7 @@ async def register(
 )
 async def async_register(
     registration: Registration,
-    kafka_producer: Annotated[KafkaProducer, Depends(get_kafka_producer)],
+    kafka_producer: KafkaProducer,
 ) -> JSONResponse:
     try:
         await kafka_producer.send(
@@ -90,7 +83,6 @@ async def async_register(
     summary="Подтвердить регистрацию",
     description="Метод для подтверждения регистрации пользователя с помощью токена из письма.",
 )
-@fastapi_inject
 async def activate(token: str, account_service: AccountService) -> UserEnvelope:
     try:
         return await account_service.activate(token)

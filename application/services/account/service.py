@@ -1,10 +1,11 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from nuke_di import Client
+
 from application.clients.brokers.kafka.producer import KafkaProducer
 from application.clients.brokers.rabbit.producer import RabbitClient
 from application.clients.db.pg.dm.orm_models import User as OrmUser
-from application.di.types import NotSingletonClient
 from application.services.account import mail
 from application.services.account.exceptions import (
     ActivationTokenInvalidError,
@@ -38,15 +39,11 @@ PERSISTENT_SESSION_LIFETIME = timedelta(days=30)
 NON_PERSISTENT_SESSION_LIFETIME = timedelta(days=1)
 SLIDING_REFRESH_WINDOW = timedelta(minutes=20)
 
-ACCESS_POLICY_FULL_BAN = 1 << 2  # matches dm's AccessPolicy.FullBan flag value exactly (verified
-# against Services/DM.Services.Core/Dto/Enums/AccessPolicy.cs: NotSpecified=0, DemocraticBan=1<<0,
-# FullBan=1<<2, ChatBan=1<<3, RestrictContentEditing=1<<4 -- NOT a sequential 1,2,3,4 assignment)
+ACCESS_POLICY_FULL_BAN = 1 << 2  # dm's AccessPolicy.FullBan: the flags are 1<<0, 1<<2, 1<<3, ..., not sequential
 
 
 def _is_valid_email(value: str) -> bool:
-    # Deliberately simple: dm's own validator is FluentValidation's built-in `.EmailAddress()`,
-    # which is itself just a permissive regex, not a full RFC-5322 parser. Matching "permissive"
-    # matters more here than matching exactly which edge cases it accepts.
+    # As permissive as dm's FluentValidation `.EmailAddress()`, not RFC 5322
     return "@" in value and "." in value.split("@")[-1] and not value.startswith("@")
 
 
@@ -57,14 +54,11 @@ def _crop_middle(part: str) -> str:
 
 
 def _obfuscate_email(email: str) -> str:
-    # Byte-for-byte port of dm's `Obfuscate()` extension method
-    # (Services/DM.Services.Mail.Sender/AddressObfuscationExtensions.cs): crops EACH `@`-part
-    # (local AND domain) to `firstTwoChars + ".." + lastChar`. "a@b.com" -> "a..a@b..m". This is
-    # NOT the same as only masking the local part -- the domain gets cropped too.
+    # dm's `Obfuscate()`: crops the domain too, "a@b.com" -> "a..a@b..m"
     return "@".join(_crop_middle(part) for part in email.split("@"))
 
 
-class AccountService(NotSingletonClient):
+class AccountService(Client):
     def __init__(
         self,
         account_repository: AccountRepository,
@@ -155,11 +149,7 @@ class AccountService(NotSingletonClient):
         )
 
     async def login_credentials_check(self, login: str, password: str) -> OrmUser:
-        """Raises WrongCredentialsError/ForbiddenError; returns the matched user on success.
-
-        Split out from `login()` so it's independently testable against the exact dm error
-        ordering: not-found -> inactive -> removed -> banned -> wrong-password.
-        """
+        """Check in dm's order: not found -> inactive -> removed -> banned -> wrong password."""
         user = await self._account_repository.get_by_login(login)
         if user is None:
             raise WrongCredentialsError(
@@ -210,9 +200,7 @@ class AccountService(NotSingletonClient):
             raise UnauthenticatedError()
 
         if not session["persistent"] and session["expiration_date"] < datetime.now(timezone.utc):
-            # Matches dm's AuthenticationService.Authenticate(authToken): a non-persistent
-            # session past its ExpirationDate is dead, not just "not found yet" -- reject it
-            # AND clean it up rather than leaving it to rot in Mongo forever.
+            # An expired non-persistent session is removed, as in dm
             await self._session_repository.remove_session(user_id, session_id)
             raise UnauthenticatedError()
 
@@ -220,9 +208,7 @@ class AccountService(NotSingletonClient):
             user_id,
             session_id,
             near_expiry_window=SLIDING_REFRESH_WINDOW,
-            # Extend from the session's OWN expiration, not from "now" -- dm's sliding refresh
-            # is `session.ExpirationDate + sessionRefreshDelta` (AuthenticationService.cs:120),
-            # a 20-minute nudge, not a fresh full-length window.
+            # dm extends from the session's own expiration, not from now
             new_expiration=session["expiration_date"] + SLIDING_REFRESH_WINDOW,
         )
         return user_id, session_id
@@ -279,7 +265,7 @@ class AccountService(NotSingletonClient):
         )
 
     async def change_password_by_token(self, request: ChangePasswordRequest) -> UserEnvelope:
-        # Deliberately does NOT touch `self._session_repository` -- see Review Focus note below.
+        # Unlike the authenticated change, a reset by token keeps the user's sessions, as in dm
         if not request.token:
             raise ValidationFailedError({"token": ["Empty"]})
         try:
@@ -312,7 +298,7 @@ class AccountService(NotSingletonClient):
         )
 
     async def change_password_authenticated(self, auth_token: str, request: ChangePasswordRequest) -> UserEnvelope:
-        # `request.login` is intentionally never read -- Review Focus item 3.
+        # `request.login` is ignored: the user comes from the session
         if not request.old_password:
             raise ValidationFailedError({"old_password": ["Empty"]})
         if not request.new_password or len(request.new_password) < 6:
@@ -325,10 +311,7 @@ class AccountService(NotSingletonClient):
             raise ValidationFailedError({"old_password": ["Invalid"]})
 
         await self._account_repository.set_password(user.UserId, hash_password(request.new_password))  # type: ignore[arg-type]
-        # Matches dm: PasswordChangeService.Change() always calls
-        # `authenticationService.LogoutElsewhere()` -- for an AUTHENTICATED request this keeps
-        # only the current session and removes every other one (AuthenticationService.cs:153-163).
-        # The unauthenticated token-reset flow above deliberately does NOT do this (see its note).
+        # dm logs the user out everywhere but the current session
         await self._session_repository.remove_sessions_except(user_id, session_id)
         return UserEnvelope(
             resource=User(

@@ -4,10 +4,7 @@ from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-# CREATE USER is a PostgreSQL utility statement: it cannot take bind parameters (see
-# AdminRepository.create_readonly_user), so username/password end up interpolated as SQL string
-# literals. Reject the characters that would let a value escape that literal instead of relying
-# solely on the ''-doubling escape in the repository layer.
+# username/password are inlined into CREATE USER (no bind parameters there): no escaping out of the literal
 _SQL_LITERAL_BREAKOUT_CHARS = ("'", '"', "\\")
 
 

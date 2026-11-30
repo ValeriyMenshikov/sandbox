@@ -1,11 +1,3 @@
-"""MailClient: connect()/disconnect() are the inherited no-ops.
-
-`send_email` already opens and closes its own `smtplib.SMTP` connection per call
-(unchanged by this task); there is no persistent connection for connect()/disconnect()
-to manage. This proves the class still satisfies the `NotSingletonClient` protocol
-(both methods exist and can be safely awaited) without needing a live SMTP server.
-"""
-
 import asyncio
 
 from application.clients.smtp.client import MailClient

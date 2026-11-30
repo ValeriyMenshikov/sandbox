@@ -1,12 +1,4 @@
-"""E2E: a message published to `dm.mail.sending` is delivered to mailhog by `consumer-mail`.
-
-This is an integration property, not a unit-testable one -- it needs the live compose stack
-(rabbitmq, mailhog, and the actual `consumer-mail` container). Run explicitly::
-
-    docker compose up -d rabbitmq mailhog
-    docker compose --profile consumers up -d consumer-mail
-    poetry run pytest tests/e2e/test_mail_consumer.py -m e2e -v
-"""
+"""A message published to `dm.mail.sending` reaches mailhog through `consumer-mail` (live stack)."""
 
 import json
 import time

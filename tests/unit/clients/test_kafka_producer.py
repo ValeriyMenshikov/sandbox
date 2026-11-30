@@ -1,18 +1,13 @@
-"""KafkaProducer: connect() starts a single AIOKafkaProducer, disconnect() stops it.
-
-Unlike Postgres/Redis/ClickHouse, `AIOKafkaProducer.start()` performs real broker I/O
-(it fetches cluster metadata), so these tests patch `AIOKafkaProducer` itself rather
-than requiring a live Kafka broker.
-"""
+"""`AIOKafkaProducer.start()` talks to the broker, so it is patched."""
 
 import asyncio
 import json
 from unittest.mock import AsyncMock
 
 import pytest
+from nuke_di import Dependencies
 
 from application.clients.brokers.kafka.producer import KafkaProducer
-from application.di.core import Dependencies
 
 
 def test_kafka_producer_connect_starts_and_disconnect_stops_the_underlying_producer(
@@ -68,13 +63,6 @@ def test_kafka_producer_send_uses_the_connected_producer(monkeypatch: pytest.Mon
 
 
 def test_kafka_producer_is_di_mockable_for_service_level_tests() -> None:
-    """Prove `KafkaProducer` can be swapped for a mock via `Dependencies.mock`.
-
-    That is the pattern service-level tests (P1-2b) will need for routes that depend
-    on it. Uses a fresh `Dependencies()` instance (not the global `DI`) so this is
-    independent of whatever else has resolved against the real `DI` singleton
-    elsewhere in the process.
-    """
     deps = Dependencies()
     mock_instance = AsyncMock(spec=KafkaProducer)
 

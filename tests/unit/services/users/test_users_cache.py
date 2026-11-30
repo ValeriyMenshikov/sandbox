@@ -1,17 +1,10 @@
-"""`UsersCache`: now takes the singleton `RedisClient`, not a raw `redis.asyncio.Redis`.
-
-Proves the redesigned constructor wires through `DI.resolve` with a mocked `RedisClient` (no
-live Redis), and that `UsersCache` fails loudly -- like every other `RedisClient`/`PgClient`
-consumer in this codebase -- if used before `DI.connect()` has run.
-"""
-
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from nuke_di import Dependencies
 
 from application.data_access.redis.access import RedisClient
-from application.di.core import Dependencies
 from application.services.users.repository.users_cache import UsersCache
 from application.services.users.schema import UserSchema, UsersSchema
 

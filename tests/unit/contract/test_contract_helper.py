@@ -1,9 +1,4 @@
-"""Unit tests for `tests/contract/helper.py`, the contract-comparison helper phases 2-7 will use.
-
-Exercised entirely against the harness-example fixture at
-`tests/contract/fixtures/example_ping.json` (see that file's `_label` -- it is not a real dm
-contract) and an in-memory fake response. Needs no infrastructure: no network, no compose stack.
-"""
+"""Tests of `tests/contract/helper.py` against the example fixture `example_ping.json`."""
 
 from __future__ import annotations
 
@@ -31,7 +26,6 @@ class FakeResponse:
 
 
 def _matching_body() -> dict[str, Any]:
-    """A body that matches `example_ping.json` field-for-field."""
     return {
         "id": "11111111-1111-1111-1111-111111111111",
         "name": "harness-example",
@@ -83,7 +77,6 @@ def test_volatile_scalar_field_is_ignored_when_normalized() -> None:
 
 
 def test_same_field_fails_when_not_declared_volatile() -> None:
-    """A field that differs and was NOT listed in normalize_paths still fails the contract."""
     body = _matching_body()
     body["id"] = "22222222-2222-2222-2222-222222222222"
     response = FakeResponse(200, {"content-type": "application/json"}, body)
@@ -109,15 +102,9 @@ def test_wildcard_path_normalizes_every_list_item() -> None:
 
 
 def test_wildcard_path_does_not_swallow_an_unnormalized_sibling_field() -> None:
-    """A wildcard on `items[].id` must not mask any other field on those same list items.
-
-    Masking is leaf-scoped (see `_apply_token`): only the exact trailing field named by the
-    path is replaced, so a sibling field like `items[].value` that was NOT declared volatile
-    still participates in the diff and a real change to it still fails the contract.
-    """
     body = _matching_body()
-    body["items"][0]["id"] = "changed-item-id"  # declared volatile below -- should be ignored
-    body["items"][0]["value"] = 999  # NOT declared volatile -- must still be caught
+    body["items"][0]["id"] = "changed-item-id"  # normalized below
+    body["items"][0]["value"] = 999  # not normalized
 
     response = FakeResponse(200, {"content-type": "application/json"}, body)
 
@@ -169,12 +156,6 @@ def test_missing_body_key_is_reported_as_missing_in_actual() -> None:
 
 
 def test_specific_index_normalize_syntax_is_rejected_not_silently_ignored() -> None:
-    """Only the `[]` "every item" wildcard is supported; `items[0].id` is not.
-
-    A caller writing that likely means "just this one element" and, before this check existed,
-    would have silently gotten no masking at all rather than an error -- worse than not
-    supporting the feature.
-    """
     response = FakeResponse(200, {"content-type": "application/json"}, _matching_body())
 
     with pytest.raises(ValueError, match=r"only the '\[\]' wildcard is supported"):

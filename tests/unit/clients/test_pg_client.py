@@ -1,14 +1,4 @@
-"""PgClient: connect() builds the pooled engine/session factory, disconnect() disposes it.
-
-`create_async_engine` is lazy -- constructing it performs no I/O -- so this exercises
-the real client with no Postgres server required.
-
-`PgClient.session()` replaced the old `Depends(get_connection)` generator (see
-`application/data_access/pg/access.py`'s module docstring for why: `DI.resolve`'s
-constructor-graph model has no yield/teardown equivalent). These tests mock the session
-factory itself, so `session()`/`BaseRepository.execute()` are exercised without a live
-Postgres server either.
-"""
+"""The engine is lazy and the session factory is mocked: no Postgres needed."""
 
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
@@ -38,12 +28,6 @@ def test_pg_client_connect_then_disconnect_lifecycle() -> None:
 
 
 def test_session_raises_before_di_connects() -> None:
-    """`session()` must fail loudly, not hand out a session against a never-built engine.
-
-    This uses a fresh `PgClient`, not the real module-level singleton, but the behaviour it
-    exercises (raising before `connect()` has run) is identical to what the real singleton
-    guarantees for the whole test suite: nothing here ever calls `DI.connect()`.
-    """
     client = PgClient()
 
     async def _run() -> None:
@@ -55,12 +39,7 @@ def test_session_raises_before_di_connects() -> None:
 
 
 def _fake_session_factory() -> MagicMock:
-    """A `session_factory()` stand-in shaped like `async_sessionmaker`'s call result.
-
-    `PgClient.session()` does `async with self.session_factory() as session: yield session`,
-    so the factory's return value needs to itself be an async context manager. `AsyncMock`
-    gives every method (`__aenter__`/`__aexit__`) an awaitable by default.
-    """
+    """`session_factory()` returns an async context manager."""
     fake_session = AsyncMock()
     factory = MagicMock()
     factory.return_value.__aenter__.return_value = fake_session
@@ -82,12 +61,6 @@ def test_session_yields_a_session_from_the_connected_factory() -> None:
 
 
 def test_base_repository_execute_opens_a_session_and_commits_by_default() -> None:
-    """`BaseRepository.execute()` opens a session per call via `PgClient.session()`.
-
-    Proves the redesigned contract end to end: no live Postgres, no `AsyncSession` handed in
-    at construction (the old shape) -- just the singleton `PgClient`, mocked at the session
-    factory boundary.
-    """
     client = PgClient()
     factory = _fake_session_factory()
     client.session_factory = factory  # type: ignore[assignment]

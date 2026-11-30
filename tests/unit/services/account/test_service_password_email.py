@@ -44,11 +44,7 @@ def test_reset_password_with_mismatched_email_fails_invalid_on_email_field() -> 
 
 
 def test_reset_password_success_returns_obfuscated_email_in_metadata() -> None:
-    # Exact expected value cross-checked against dm's real `Obfuscate()` extension method
-    # (Services/DM.Services.Mail.Sender/AddressObfuscationExtensions.cs): it crops EACH `@`-part
-    # (not just the local part) to `firstTwoChars + ".." + lastChar`, then rejoins with `@`.
-    # "realuser@example.invalid" -> "re..r@ex..d". A naive asterisk-based scheme that only masks
-    # the local part (leaving the domain fully visible) does NOT match this.
+    # dm's `Obfuscate()` crops the domain too
     repo = AsyncMock()
     user = AsyncMock()
     user.UserId = uuid.uuid4()
@@ -69,13 +65,7 @@ def test_reset_password_success_returns_obfuscated_email_in_metadata() -> None:
 
 
 def test_change_password_ignores_login_field_entirely() -> None:
-    """Review Focus item 3: a wrong `login` field must not affect which user gets changed.
-
-    `login` is dead weight inherited from dm. Also verifies the authenticated flow logs out
-    every OTHER session (dm's PasswordChangeService.Change() always calls
-    `authenticationService.LogoutElsewhere()`, which for an authenticated request keeps only the
-    current session -- see AuthenticationService.cs:153-163).
-    """
+    """The `login` field is ignored, and every other session is logged out, as in dm."""
     user_id = str(uuid.uuid4())
     session_id = str(uuid.uuid4())
     repo = AsyncMock()
@@ -103,7 +93,6 @@ def test_change_password_ignores_login_field_entirely() -> None:
                     ),
                 )
             )
-    # no exception raised despite the bogus `login` field -- that alone proves it was ignored
     sessions.remove_sessions_except.assert_awaited_once_with(user_id, session_id)
 
 
@@ -123,12 +112,7 @@ def test_change_password_token_flow_requires_a_live_password_reset_token() -> No
 
 
 def test_change_password_by_token_does_not_touch_sessions() -> None:
-    # Matches dm exactly: PasswordChangeService.Change()'s `LogoutElsewhere()` call is a no-op
-    # for the token flow, because that request has no authenticated `identityProvider.Current`
-    # session to speak of (AuthenticationService.cs:153-163 -- `identity.User is null` for an
-    # unauthenticated request, so the method returns without calling `RemoveSessionsExcept`).
-    # Only the authenticated old-password flow (tested above) actually has a "current session" to
-    # keep, so only that flow may call `remove_sessions_except`.
+    # A reset by token has no current session, so dm logs nothing out
     repo = AsyncMock()
     token = AsyncMock()
     token.UserId = uuid.uuid4()

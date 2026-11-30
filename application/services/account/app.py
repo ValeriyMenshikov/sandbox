@@ -1,9 +1,9 @@
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, FastAPI, Header, Response, status
+from fastapi import FastAPI, Header, Response, status
 from fastapi.responses import JSONResponse
+from nuke_di.fastapi import ClientRouter
 
-from application.dependency.fastapi_di import fastapi_inject
 from application.services.account.dm_app import AUTH_TOKEN_HEADER, _problem, _validation_problem
 from application.services.account.exceptions import (
     ActivationTokenInvalidError,
@@ -23,25 +23,21 @@ from application.services.account.schema import (
 from application.services.account.service import AccountService
 
 app = FastAPI(title="Account API (native)")
-router = APIRouter(tags=["Account"])
+router = ClientRouter(tags=["Account"])
 
 
 @router.post("/", status_code=status.HTTP_201_CREATED)
-@fastapi_inject
 async def register(registration: Registration, account_service: AccountService, response: Response) -> Response:
     try:
         await account_service.register(registration)
     except ValidationFailedError as exc:
         return _validation_problem(exc.errors)
-    # Same header-merging trap Task 12 hit: return the *injected* `response` with an explicit
-    # `.status_code`, not a fresh `Response(...)` -- a returned `Response` instance bypasses
-    # FastAPI's header-merge/decorator-status_code path entirely (see dm_app.py's register()).
+    # Same as dm_app.register: the injected response, with its status set explicitly
     response.status_code = status.HTTP_201_CREATED
     return response
 
 
 @router.get("/", response_model=UserEnvelope)
-@fastapi_inject
 async def get_current(
     account_service: AccountService, x_dm_auth_token: Annotated[Optional[str], Header()] = None
 ) -> UserEnvelope | JSONResponse:
@@ -54,7 +50,6 @@ async def get_current(
 
 
 @router.post("/password", response_model=UserEnvelope)
-@fastapi_inject
 async def reset_password(request: ResetPasswordRequest, account_service: AccountService) -> UserEnvelope | JSONResponse:
     try:
         return await account_service.reset_password(request)
@@ -63,7 +58,6 @@ async def reset_password(request: ResetPasswordRequest, account_service: Account
 
 
 @router.put("/password", response_model=UserEnvelope)
-@fastapi_inject
 async def change_password(
     request: ChangePasswordRequest,
     account_service: AccountService,
@@ -82,7 +76,6 @@ async def change_password(
 
 
 @router.put("/email", response_model=UserEnvelope)
-@fastapi_inject
 async def change_email(request: ChangeEmailRequest, account_service: AccountService) -> UserEnvelope | JSONResponse:
     try:
         return await account_service.change_email(request.login, request.password, request.email)
@@ -90,17 +83,8 @@ async def change_email(request: ChangeEmailRequest, account_service: AccountServ
         return _validation_problem(exc.errors)
 
 
-# Registered AFTER the other `PUT /account/...` routes above (`password`, `email`), not before
-# them, even though the C# source (AccountController.cs:61) declares `{token}` first. ASP.NET
-# Core's router matches by segment *specificity* -- a literal segment always outranks a `{token}`
-# parameter regardless of declaration order -- but Starlette's router matches in *registration*
-# order with no specificity ranking. Registering this before the literal routes would make
-# `PUT /account/password` and `PUT /account/email` both get silently swallowed by this handler
-# (with `token="password"` / `token="email"`), which is exactly what happened here before this was
-# reordered (same bug as dm_app.py's `activate`, caught by tests/unit/contract/test_account_contracts.py
-# for the dm-surface router; see test_sandbox_app.py for this router's regression coverage).
+# After `PUT /password` and `/email`, as in dm_app: Starlette matches routes in registration order
 @router.put("/{token}", response_model=UserEnvelope)
-@fastapi_inject
 async def activate(token: str, account_service: AccountService) -> UserEnvelope | JSONResponse:
     try:
         return await account_service.activate(token)
@@ -109,7 +93,6 @@ async def activate(token: str, account_service: AccountService) -> UserEnvelope 
 
 
 @router.post("/login", response_model=UserEnvelope)
-@fastapi_inject
 async def login(
     credentials: LoginCredentials, account_service: AccountService, response: Response
 ) -> UserEnvelope | JSONResponse:
@@ -124,7 +107,6 @@ async def login(
 
 
 @router.delete("/login", status_code=204)
-@fastapi_inject
 async def logout(
     account_service: AccountService, x_dm_auth_token: Annotated[Optional[str], Header()] = None
 ) -> Response:
@@ -138,7 +120,6 @@ async def logout(
 
 
 @router.delete("/login/all", status_code=204)
-@fastapi_inject
 async def logout_all(
     account_service: AccountService, x_dm_auth_token: Annotated[Optional[str], Header()] = None
 ) -> Response:

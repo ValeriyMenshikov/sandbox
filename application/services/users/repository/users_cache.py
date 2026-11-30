@@ -1,30 +1,19 @@
 import json
 
+from nuke_di import Client
 from redis.asyncio.client import Redis
 
 from application.data_access.redis.access import RedisClient
-from application.di.types import NotSingletonClient
 from application.services.users.schema import UserSchema, UsersSchema
 
 
-class UsersCache(NotSingletonClient):
-    """Redis-backed cache for the users listing/search endpoints.
-
-    Takes the singleton `RedisClient` (not a raw `redis.asyncio.Redis`) so `DI.resolve` can
-    build this from a type hint, matching the other `RedisClient`-consuming call sites
-    (`application/data_access/redis/access.py`'s `get_redis_connection`). `NotSingletonClient`
-    (not `Client`): a fresh `UsersCache` per resolution is correct here, it just wraps the one
-    shared `RedisClient` singleton underneath.
-    """
-
+class UsersCache(Client):
     def __init__(self, redis_client: RedisClient) -> None:
         self.redis_client = redis_client
 
     @property
     def redis(self) -> Redis:
-        if self.redis_client.client is None:
-            raise RuntimeError("RedisClient is not connected; DI.connect() must run before serving requests")
-        return self.redis_client.client
+        return self.redis_client.connection
 
     async def get_users(self) -> UsersSchema:
         async with self.redis as redis:

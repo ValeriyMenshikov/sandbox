@@ -1,12 +1,9 @@
 class AccountError(Exception):
-    """Base for every domain error this service raises."""
+    """Base of the domain errors of the account service."""
 
 
 class ValidationFailedError(AccountError):
-    """One or more fields failed validation.
-
-    `errors` matches the dm-surface's `{field: [message, ...]}` shape exactly.
-    """
+    """`errors` in dm's shape: `{field: [message, ...]}`."""
 
     def __init__(self, errors: dict[str, list[str]]) -> None:
         self.errors = errors
@@ -14,17 +11,11 @@ class ValidationFailedError(AccountError):
 
 
 class ActivationTokenInvalidError(AccountError):
-    """Token doesn't exist, is expired, or was already used.
-
-    All three are indistinguishable on the wire, matching dm (410 Gone).
-    """
+    """Unknown, expired or used token: one 410 for all three, as in dm."""
 
 
 class WrongCredentialsError(AccountError):
-    """Wrong login, wrong password, or account not in a loginable state.
-
-    `field` and `message` match dm's exact wire shape (see Task 10).
-    """
+    """Wrong login or password; `field` and `message` as dm sends them."""
 
     def __init__(self, field: str, message: str) -> None:
         self.field = field
@@ -33,7 +24,7 @@ class WrongCredentialsError(AccountError):
 
 
 class ForbiddenError(AccountError):
-    """Account exists but is banned/inactive/removed -- 403, not a validation error."""
+    """Banned, inactive or removed account: 403."""
 
     def __init__(self, detail: str) -> None:
         self.detail = detail
@@ -41,4 +32,4 @@ class ForbiddenError(AccountError):
 
 
 class UnauthenticatedError(AccountError):
-    """No valid session for this request -- 401."""
+    """No valid session: 401."""

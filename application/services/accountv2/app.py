@@ -1,7 +1,8 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Response, status
+from fastapi import FastAPI, Header, HTTPException, Query, Response, status
 from httpx import HTTPStatusError
+from nuke_di.fastapi import ClientRouter
 from starlette.responses import JSONResponse
 
 from application.clients.http.dm_api_account.models.api_models import (
@@ -11,13 +12,12 @@ from application.clients.http.dm_api_account.models.api_models import (
     UserDetailsEnvelope,
     UserEnvelope,
 )
-from application.dependency.dependency import get_account_service
 from application.services.accountv2.exceptions import AuthorizationError, EmailNotRegisteredError
 from application.services.accountv2.schema import UserSchema
 from application.services.accountv2.service import AccountService
 
 app = FastAPI(title="Account API")
-router = APIRouter(prefix="/account", tags=["Account"])
+router = ClientRouter(prefix="/account", tags=["Account"])
 
 
 @router.get(
@@ -27,7 +27,7 @@ router = APIRouter(prefix="/account", tags=["Account"])
 )
 async def get_info(
     token: Annotated[str, Header(description="Авторизационный токен")],
-    account_service: AccountService = Depends(get_account_service),  # noqa: B008
+    account_service: AccountService,
 ) -> UserDetailsEnvelope:
     return await account_service.get_info(token=token)
 
@@ -40,7 +40,7 @@ async def get_info(
 async def update_info(
     token: Annotated[str, Header(description="Авторизационный токен")],
     user: UserSchema,
-    account_service: AccountService = Depends(get_account_service),  # noqa: B008
+    account_service: AccountService,
 ) -> UserDetailsEnvelope:
     try:
         response = await account_service.update_info(token=token, user=user)
@@ -56,7 +56,7 @@ async def update_info(
 )
 async def reset_password(
     reset_password_model: ResetPassword,
-    account_service: AccountService = Depends(get_account_service),  # noqa: B008
+    account_service: AccountService,
 ) -> UserEnvelope:
     return await account_service.reset_password(reset_password_model=reset_password_model)
 
@@ -71,7 +71,7 @@ async def reset_password(
 )
 async def change_password(
     change_password_model: ChangePassword,
-    account_service: AccountService = Depends(get_account_service),  # noqa: B008
+    account_service: AccountService,
 ) -> UserEnvelope:
     try:
         response = await account_service.change_password(change_password_model=change_password_model)
@@ -87,7 +87,7 @@ async def change_password(
 )
 async def change_email(
     change_mail_model: ChangeEmail,
-    account_service: AccountService = Depends(get_account_service),  # noqa: B008
+    account_service: AccountService,
 ) -> UserEnvelope:
     return await account_service.change_email(change_mail_model=change_mail_model)
 
@@ -104,7 +104,7 @@ async def change_email(
 async def delete_account(
     token: Annotated[str, Header(description="Авторизационный токен")],
     email: Annotated[str, Query(description="email учетной записи")],
-    account_service: AccountService = Depends(get_account_service),  # noqa: B008
+    account_service: AccountService,
 ) -> JSONResponse:
     try:
         await account_service.delete_account(token=token, email=email)
@@ -126,7 +126,7 @@ async def delete_account(
 async def confirmation_delete_account(
     token: Annotated[str, Header(description="Авторизационный токен")],
     delete_token: Annotated[str, Query(description="Токен для подтверждения удаления учетной записи")],
-    account_service: AccountService = Depends(get_account_service),  # noqa: B008
+    account_service: AccountService,
 ) -> Response:
     try:
         response = await account_service.delete_account_by_token(token=token, delete_token=delete_token)

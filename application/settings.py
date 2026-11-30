@@ -1,6 +1,5 @@
 from pydantic_settings import BaseSettings
 
-# BASE_HOST = "5.63.153.31"
 BASE_HOST = "185.185.143.231"
 
 
@@ -10,7 +9,6 @@ class Settings(BaseSettings):
     HTTP_API_FORUM: str = f"http://{BASE_HOST}:5051/"
     HTTP_MAILHOG: str = f"http://{BASE_HOST}:5025/"
     DISABLE_LOG: bool = True
-    # DB_HOST: str = "postgres"
     DB_HOST: str = BASE_HOST
     DB_PORT: int = 5432
     DB_USER: str = "postgres"
@@ -18,11 +16,8 @@ class Settings(BaseSettings):
     DB_DRIVER: str = "postgresql+asyncpg"
     DB_NAME: str = "dm3.5"
     CACHE_HOST: str = "redis-sandbox"
-    # CACHE_HOST: str = "localhost"
     CACHE_PORT: int = 6379
     CACHE_DB: int = 0
-    # CH_HOST: str = "localhost"
-    # CH_HOST: str = "clickhouse-sandbox"
     CH_HOST: str = BASE_HOST
     CH_PORT: int = 8123
     CH_DB: str = "sandbox"
@@ -33,8 +28,6 @@ class Settings(BaseSettings):
     SMTP_PORT: int = 1025
     SMTP_PASSWORD: str = ""
     KAFKA_URL: str = "kafka:19092"
-    # KAFKA_URL: str = f"{BASE_HOST}:9092"
-    # KAFKA_URL: str = "localhost:9092"
     KAFKA_REGISTER_TOPIC: str = "register-events"
     KAFKA_REGISTER_TOPIC_ERROR: str = "register-events-errors"
 
@@ -49,11 +42,7 @@ class Settings(BaseSettings):
 
     WEB_URL: str = "http://localhost:5050/"
 
-    # Fernet key for the account auth-token codec. This MUST be a real generated key in any
-    # shared/deployed environment (`Fernet.generate_key()`), not this literal placeholder --
-    # override via the FERNET_KEY env var. A fixed dev-only default keeps local `docker compose up`
-    # working without extra setup; it is NOT a secret worth protecting in this teaching sandbox
-    # (no real user data), but it is NOT safe to reuse across separate real deployments either.
+    # Auth-token key; dev-only default, set FERNET_KEY (`Fernet.generate_key()`) on a real deployment
     FERNET_KEY: str = "K2qx1GBaM6LfYXfbiu1OmwWqVYRuvEMEhfXek8wNIvY="
 
     @property

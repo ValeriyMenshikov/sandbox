@@ -1,11 +1,4 @@
-"""MailhogApi: converted from a per-`Depends`-construction `BaseClient` into a `Client`.
-
-`connect()` now builds a persistent `httpx.AsyncClient` from `Settings()` directly (mirroring
-`PgClient`/`RedisClient`/`ClickHouseClient`'s own `connect()`), `disconnect()` closes it.
-`AsyncClient(base_url=...)` is lazy -- constructing it performs no I/O -- so this exercises the
-real client with no Mailhog server required, same shape as
-`tests/unit/clients/test_pg_client.py`/`test_redis_client.py`/`test_ch_client.py`.
-"""
+"""The httpx client is lazy: no Mailhog needed."""
 
 import asyncio
 
@@ -36,10 +29,6 @@ def test_mailhog_client_uses_settings_derived_host() -> None:
 
 
 def test_mailhog_client_raises_before_di_connects() -> None:
-    """`_send_request` must fail loudly, not dereference a `None` session.
-
-    This applies to every `get_api_*`/`delete_api_*` call, before `connect()` has run.
-    """
     client = MailhogApi()
 
     async def _run() -> None:
@@ -50,16 +39,9 @@ def test_mailhog_client_raises_before_di_connects() -> None:
 
 
 def test_mailhog_client_is_di_mockable_for_service_level_tests() -> None:
-    """Same shape as `test_kafka_producer.py`'s DI-mockability test.
-
-    Proves `MailhogApi` can be swapped for a mock via `Dependencies.mock`, the pattern
-    `mail/app.py`'s route handlers rely on being possible for callers, even though this task's
-    own route tests instead monkeypatch the module-level singleton directly (see
-    `tests/unit/services/mail/test_mail_app.py`).
-    """
     from unittest.mock import AsyncMock
 
-    from application.di.core import Dependencies
+    from nuke_di import Dependencies
 
     deps = Dependencies()
     mock_instance = AsyncMock(spec=MailhogApi)

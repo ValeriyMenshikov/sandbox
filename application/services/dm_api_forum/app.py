@@ -102,7 +102,7 @@ async def delete_forum_comment(
     status_code=status.HTTP_201_CREATED,
     summary="Post new like",
     operation_id="PostForumCommentLike",
-    response_model=None,  # return type annotation below is for mypy only; keep the pre-existing loose schema
+    response_model=None,  # the return annotation is for mypy only
 )
 async def post_forum_comment_like(
     id: str = Path(..., description="Comment ID"),
@@ -226,11 +226,7 @@ async def get_forum_topics(
     forum_api: ForumApi = Depends(get_http_forum_api),  # noqa: B008
 ) -> TopicListEnvelope:
     async with service_error_handler():
-        # attached/number are required by the generated client but not exposed by this route;
-        # the client filters falsy values out of the outgoing query string (see ForumApi
-        # .get_v1_fora_id__topics_with_http_info), so False/0 reproduce the previous (pre-bug)
-        # request shape exactly. Bug: this call used to omit these required args entirely and
-        # crashed with TypeError on every request — see report.
+        # Required by the generated client; it drops falsy values from the query
         return await forum_api.get_v1_fora_id__topics(
             id_=id,
             attached=False,
@@ -331,7 +327,7 @@ async def delete_topic(
     status_code=status.HTTP_201_CREATED,
     summary="Post new like",
     operation_id="PostTopicLike",
-    response_model=None,  # return type annotation below is for mypy only; keep the pre-existing loose schema
+    response_model=None,  # the return annotation is for mypy only
 )
 async def post_topic_like(
     id: str = Path(..., description="Topic ID"),
@@ -378,11 +374,7 @@ async def get_topic_comments(
     topic_api: TopicApi = Depends(get_http_topic_api),  # noqa: B008
 ) -> CommentListEnvelope:
     async with service_error_handler():
-        # number is required by the generated client but not exposed by this route; the client
-        # filters falsy values out of the outgoing query string (see TopicApi
-        # .get_v1_topics_id__comments_with_http_info), so 0 reproduces the previous (pre-bug)
-        # request shape exactly. Bug: this call used to omit this required arg entirely and
-        # crashed with TypeError on every request — see report.
+        # Required by the generated client; it drops falsy values from the query
         return await topic_api.get_v1_topics_id__comments(
             id_=id,
             skip=skip or 0,

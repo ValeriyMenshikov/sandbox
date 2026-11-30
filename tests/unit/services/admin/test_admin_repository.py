@@ -1,18 +1,4 @@
-"""AdminRepository.create_readonly_user: pin the literal SQL CREATE USER renders to.
-
-CREATE USER is a PostgreSQL *utility* statement -- its grammar requires string literals
-after PASSWORD/VALID UNTIL and it cannot take bind parameters at all, and this repo's
-`postgresql+asyncpg` dialect always uses the extended query protocol, so nothing gets
-inlined for us. A prior revision of this method used `.bindparams()` here, which
-compiled to `CREATE USER "bob" WITH PASSWORD $1::VARCHAR VALID UNTIL $2::VARCHAR` -- a
-syntax error at Parse time on every single request to
-`POST /admin/postgres/users/readonly`.
-
-This test compiles the exact statement `create_readonly_user` builds under the real
-asyncpg dialect (no database needed) and asserts it contains no bind-parameter
-placeholder, so a regression to `.bindparams()` here fails the suite instead of only
-failing in production.
-"""
+"""CREATE USER takes no bind parameters: the statement must render with literals under asyncpg."""
 
 import asyncio
 from datetime import datetime
@@ -26,7 +12,7 @@ from application.services.admin.repository.admin_repository import AdminReposito
 
 
 class _CapturingRepository(AdminRepository):
-    """An AdminRepository whose execute() records statements instead of hitting a DB."""
+    """Records statements instead of executing them."""
 
     def __init__(self) -> None:
         self.statements: list[Executable] = []
@@ -49,8 +35,7 @@ def test_create_readonly_user_renders_no_bind_placeholders() -> None:
     asyncio.run(_run())
 
     assert repo.statements, "create_readonly_user did not call execute() at all"
-    # create_readonly_user only ever passes text() clauses to execute(); the cast just
-    # tells mypy what compile() needs (Executable itself doesn't declare it).
+    # Only text() clauses reach execute(); the cast is for mypy
     create_user_stmt = repo.statements[0]
     assert isinstance(create_user_stmt, TextClause)
     rendered = str(create_user_stmt.compile(dialect=asyncpg_dialect()))
@@ -64,13 +49,6 @@ def test_create_readonly_user_renders_no_bind_placeholders() -> None:
 
 
 def test_create_readonly_user_escapes_single_quote_in_password() -> None:
-    """Defence-in-depth: the ''-doubling escape still applies.
-
-    This applies even though the primary guard against SQL-literal breakout is
-    CreateReadOnlyUserRequest's field validator (application/services/admin/schema.py),
-    which rejects quotes/backslashes with a 422 before this repository method is ever
-    called.
-    """
     repo = _CapturingRepository()
 
     async def _run() -> None:

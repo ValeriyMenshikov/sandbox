@@ -3,9 +3,8 @@ from typing import Optional
 
 import aio_pika
 from aio_pika import ExchangeType
+from nuke_di import Client
 
-from application.di import DI
-from application.di.types import Client
 from application.settings import Settings
 
 MAIL_EXCHANGE = "dm.mail.sending"
@@ -14,12 +13,7 @@ MAIL_DEAD_LETTER_EXCHANGE = "dm.mail.unsent"
 
 
 class RabbitClient(Client):
-    """Singleton wrapping an aio-pika connection/channel.
-
-    `connect()` also declares the mail topology as DURABLE, so it exists (empty) the moment
-    the app boots -- Review Focus item 5: a lesson polling the Management API for
-    `dm.mail.sender` before any user ever registers must already see it.
-    """
+    """`connect()` declares the mail topology durable: its queues exist before the first message."""
 
     def __init__(self) -> None:
         self.connection: Optional[aio_pika.abc.AbstractRobustConnection] = None
@@ -54,6 +48,3 @@ class RabbitClient(Client):
             aio_pika.Message(body=json.dumps(body).encode("utf-8")),
             routing_key=routing_key,
         )
-
-
-rabbit_client = DI.resolve(RabbitClient)

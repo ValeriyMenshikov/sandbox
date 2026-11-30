@@ -18,32 +18,14 @@ class AdminRepository(BaseRepository):
         password: str,
         expiration_date: datetime,
     ) -> None:
-        """
-        Создает пользователя PostgreSQL с правами только на чтение и сроком действия.
-
-        Args:
-            username: Имя пользователя PostgreSQL
-            password: Пароль пользователя PostgreSQL
-            expiration_date: Дата истечения прав пользователя
-
-        Raises:
-            Exception: Если не удалось создать пользователя или назначить права
-        """
         try:
-            # CREATE USER is a PostgreSQL *utility* statement: its grammar requires string
-            # literals after PASSWORD/VALID UNTIL and cannot take bind parameters at all (and
-            # asyncpg always uses the extended query protocol, so nothing gets inlined for us).
-            # username/password are therefore interpolated as literals. The real guard against
-            # injection is the CreateReadOnlyUserRequest validator, which rejects any username or
-            # password containing a quote or backslash with a 422 before we ever get here; the
-            # ''-doubling below is defence in depth only.
+            # CREATE USER takes no bind parameters, so values are inlined; quotes and backslashes are already
+            # rejected by CreateReadOnlyUserRequest, the ''-doubling is defence in depth
             safe_username = username.replace("'", "''")
             safe_password = password.replace("'", "''")
 
-            # Форматируем дату истечения в формате PostgreSQL
             expiration_date_str = expiration_date.strftime("%Y-%m-%d %H:%M:%S")
 
-            # Создаем пользователя
             await self.execute(
                 text(
                     f"CREATE USER \"{safe_username}\" WITH PASSWORD '{safe_password}' "
@@ -51,12 +33,10 @@ class AdminRepository(BaseRepository):
                 )
             )
 
-            # Назначаем права только на чтение для всех таблиц в схеме public
             await self.execute(text(f'GRANT USAGE ON SCHEMA public TO "{safe_username}"'))
 
             await self.execute(text(f'GRANT SELECT ON ALL TABLES IN SCHEMA public TO "{safe_username}"'))
 
-            # Устанавливаем права по умолчанию для будущих таблиц
             await self.execute(
                 text(f'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO "{safe_username}"')
             )
@@ -64,7 +44,6 @@ class AdminRepository(BaseRepository):
             LOGGER.info(f"Successfully created read-only user '{username}' with expiration date: {expiration_date_str}")
         except Exception as e:
             LOGGER.error(f"Error creating read-only user: {e}")
-            # Если произошла ошибка, пытаемся удалить пользователя, если он был создан
             try:
                 await self.execute(text(f'DROP USER IF EXISTS "{safe_username}"'))
             except Exception as drop_error:
@@ -72,25 +51,13 @@ class AdminRepository(BaseRepository):
             raise Exception(f"Failed to create read-only user: {str(e)}") from e
 
     async def revoke_user_access(self, username: str) -> None:
-        """
-        Отзывает доступ у пользователя PostgreSQL.
-
-        Args:
-            username: Имя пользователя PostgreSQL
-
-        Raises:
-            Exception: Если не удалось отозвать доступ
-        """
         try:
-            # Экранируем имя пользователя для безопасного использования в SQL
             safe_username = username.replace("'", "''")
 
-            # Отзываем все права
             await self.execute(text(f'REVOKE ALL PRIVILEGES ON SCHEMA public FROM "{safe_username}"'))
 
             await self.execute(text(f'REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM "{safe_username}"'))
 
-            # Устанавливаем дату истечения на текущую дату, чтобы немедленно отозвать доступ
             current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             await self.execute(text(f"ALTER USER \"{safe_username}\" VALID UNTIL '{current_time}'"))
 
@@ -100,15 +67,6 @@ class AdminRepository(BaseRepository):
             raise Exception(f"Failed to revoke user access: {str(e)}") from e
 
     async def check_user_exists(self, username: str) -> bool:
-        """
-        Проверяет, существует ли пользователь PostgreSQL.
-
-        Args:
-            username: Имя пользователя PostgreSQL
-
-        Returns:
-            bool: True, если пользователь существует, иначе False
-        """
         try:
             result: Result = await self.execute(
                 text("SELECT 1 FROM pg_roles WHERE rolname = :username").bindparams(
@@ -122,16 +80,6 @@ class AdminRepository(BaseRepository):
             return False
 
     async def get_user_expiration_date(self, username: str) -> Optional[datetime]:
-        """
-        Получает дату истечения прав пользователя PostgreSQL.
-
-        Args:
-            username: Имя пользователя PostgreSQL
-
-        Returns:
-            Optional[datetime]: Дата истечения прав пользователя или None, если пользователь не существует
-            или у него нет срока действия
-        """
         try:
             result: Result = await self.execute(
                 text("SELECT rolvaliduntil FROM pg_roles WHERE rolname = :username").bindparams(
@@ -150,24 +98,11 @@ class AdminRepository(BaseRepository):
             return None
 
     async def extend_user_access(self, username: str, new_expiration_date: datetime) -> None:
-        """
-        Продлевает срок действия прав пользователя PostgreSQL.
-
-        Args:
-            username: Имя пользователя PostgreSQL
-            new_expiration_date: Новая дата истечения прав пользователя
-
-        Raises:
-            Exception: Если не удалось продлить срок действия прав
-        """
         try:
-            # Экранируем имя пользователя для безопасного использования в SQL
             safe_username = username.replace("'", "''")
 
-            # Форматируем дату истечения в формате PostgreSQL
             expiration_date_str = new_expiration_date.strftime("%Y-%m-%d %H:%M:%S")
 
-            # Продлеваем срок действия прав
             await self.execute(text(f"ALTER USER \"{safe_username}\" VALID UNTIL '{expiration_date_str}'"))
 
             LOGGER.info(f"Successfully extended access for user '{username}' until {expiration_date_str}")

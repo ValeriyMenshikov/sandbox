@@ -88,12 +88,7 @@ def test_refresh_session_if_near_expiry_only_refreshes_non_persistent_within_win
         await client.connect()
         try:
             repo = SessionRepository(mongo_client=client)
-            # BSON datetimes only carry millisecond precision, so round `now` down to a
-            # whole millisecond before deriving anything from it. Without this, the
-            # microsecond remainder (e.g. .455475) gets silently truncated by Mongo on
-            # write (to .455000) and the `untouched["expiration_date"] == near_expiry`
-            # assertion below would deterministically fail even though nothing was wrong
-            # -- the persisted value legitimately can't round-trip finer than 1ms.
+            # BSON keeps milliseconds: round `now` so the stored value compares equal
             now = datetime.now(timezone.utc)
             now = now.replace(microsecond=(now.microsecond // 1000) * 1000)
 
@@ -107,7 +102,7 @@ def test_refresh_session_if_near_expiry_only_refreshes_non_persistent_within_win
             )
             refreshed = await repo.find_session(user_a, non_persistent_id)
             assert refreshed is not None
-            assert refreshed["expiration_date"] > near_expiry  # Review Focus item 4: must have moved
+            assert refreshed["expiration_date"] > near_expiry
 
             persistent_id = str(uuid.uuid4())
             user_b = str(uuid.uuid4())
@@ -117,7 +112,7 @@ def test_refresh_session_if_near_expiry_only_refreshes_non_persistent_within_win
             )
             untouched = await repo.find_session(user_b, persistent_id)
             assert untouched is not None
-            assert untouched["expiration_date"] == near_expiry  # Review Focus item 4: must NOT have moved
+            assert untouched["expiration_date"] == near_expiry
         finally:
             await client.database.user_sessions.delete_many({})  # type: ignore[union-attr]
             await client.disconnect()

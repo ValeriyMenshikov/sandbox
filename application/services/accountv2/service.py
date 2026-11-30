@@ -2,8 +2,9 @@ import dataclasses
 import uuid
 
 import httpx
+from nuke_di import Client
 
-from application.clients.http.dm_api_account import AccountApi
+from application.clients.http.dm_api_account.client import AccountApiClient
 from application.clients.http.dm_api_account.models.api_models import (
     ChangeEmail,
     ChangePassword,
@@ -20,8 +21,8 @@ from application.utils import service_error_handler
 
 
 @dataclasses.dataclass
-class AccountService:
-    account_api: AccountApi
+class AccountService(Client):
+    account_api: AccountApiClient
     account_cache: AccountCache
     mail_client: MailClient
     account_repository: AccountRepository

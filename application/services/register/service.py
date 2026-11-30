@@ -1,6 +1,8 @@
 import dataclasses
 import json
 
+from nuke_di import Client
+
 from application.clients.brokers.kafka.producer import KafkaProducer
 from application.clients.http.dm_api_account.models.api_models import Registration as DmRegistration
 from application.logger import LOGGER
@@ -12,7 +14,7 @@ from application.services.register.repository.register_analytics import Register
 
 
 @dataclasses.dataclass
-class RegisterService:
+class RegisterService(Client):
     account_service: AccountService
     register_analytics: RegisterAnalytics
     kafka_producer: KafkaProducer
@@ -21,12 +23,7 @@ class RegisterService:
         try:
             await self.account_service.register(
                 AccountRegistration(
-                    # `DmRegistration`'s fields are `Optional[str]` (the OLD proxy model, still the
-                    # real wire type FastAPI/Kafka hand this method -- see the corrected scope note
-                    # on the parameter type); the native `AccountRegistration` requires plain `str`.
-                    # `or ""` satisfies that without changing behavior: `AccountService.register()`'s
-                    # own validation treats `None` and `""` identically (`if not registration.login`
-                    # -> the same "Empty" error either way), so coalescing here loses nothing.
+                    # The old proxy model has optional fields; validation treats None and "" alike
                     login=registration.login or "",
                     email=registration.email or "",
                     password=registration.password or "",

@@ -2,22 +2,13 @@ import smtplib
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
-from application.di import DI
-from application.di.types import NotSingletonClient
+from nuke_di import Client
+
 from application.settings import Settings
 
 
-class MailClient(NotSingletonClient):
-    """Not-singleton: SMTP is not a pooled resource here.
-
-    Every `send_email()` call already opens and closes its own
-    `smtplib.SMTP` connection (see `_send_email_mailhog` below) -- there is
-    no persistent connection/pool to own, so this stays the "short-lived,
-    nothing to pool" shape `NotSingletonClient` is for. `connect()`/
-    `disconnect()` are left as the inherited no-ops: there is nothing to do
-    at those points without changing `send_email`'s existing per-call
-    connection behaviour, which is out of this task's scope.
-    """
+class MailClient(Client):
+    """Opens an SMTP connection per message, so there is nothing to connect."""
 
     def __init__(self) -> None:
         self.settings = Settings()
@@ -38,6 +29,3 @@ class MailClient(NotSingletonClient):
     def _send_email_mailhog(self, msg: MIMEMultipart) -> None:
         with smtplib.SMTP(self.settings.SMTP_HOST, self.settings.SMTP_PORT) as server:
             server.send_message(msg)
-
-
-mail_client = DI.resolve(MailClient)

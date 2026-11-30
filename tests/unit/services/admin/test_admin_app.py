@@ -1,18 +1,8 @@
-"""`admin/app.py`: every route off `Depends(get_admin_service)`, onto `fastapi_inject`.
-
-`AdminService` is a `NotSingletonClient` (fresh instance per resolution, see
-`application/services/admin/service.py`), so unlike the singleton `KafkaProducer`/`MailhogApi`
-there is no single shared instance to grab a handle on after the fact -- `fastapi_inject`
-already resolved (and baked in) one particular `AdminService` at import time, built from a real
-(never-connected) `AdminRepository` wired to the real (never-connected) `PgClient`. These tests
-control that graph at its lowest boundary -- class-level monkeypatches on `AdminRepository`,
-which apply to whatever instance is inside the baked-in `AdminService` -- so no live Postgres is
-ever touched, while still proving the whole route -> service -> repository chain FastAPI calls
-actually wires together through `fastapi_inject`.
-"""
+"""The real AdminService -> AdminRepository -> PgClient tree (lazy engine) with AdminRepository methods patched."""
 
 import uuid
 from datetime import datetime
+from typing import Iterator
 from unittest.mock import AsyncMock
 
 import pytest
@@ -20,11 +10,13 @@ from fastapi.testclient import TestClient
 
 from application.services.admin.app import app
 from application.services.admin.repository.admin_repository import AdminRepository
+from tests.unit.di_app import serve
 
 
 @pytest.fixture()
-def client() -> TestClient:
-    return TestClient(app)
+def client() -> Iterator[TestClient]:
+    with TestClient(serve(app)) as client:
+        yield client
 
 
 def test_create_readonly_user_calls_through_the_di_resolved_admin_service(
@@ -65,19 +57,7 @@ def test_get_user_expiration_date_calls_through_the_di_resolved_admin_service(
 def test_get_forum_moderator_not_found_reaches_the_route_handlers_404_branch(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Prove the DI-resolved `admin_service.get_forum_moderator(...)` call gets reached.
-
-    It returns `None` as mocked, driving the handler into its `HTTPException(404, ...)` branch.
-
-    Pre-existing (not introduced by this migration): `get_forum_moderator`'s `raise
-    HTTPException(...)` happens *inside* `async with service_error_handler():`
-    (`application/utils.py`), whose `except Exception` re-wraps any exception -- including
-    `HTTPException` itself -- into a 500. The response is therefore 500, not 404; this is an
-    existing latent bug in `service_error_handler`'s scope, unrelated to the `Depends` ->
-    `DI.inject` migration, and out of this task's scope to fix. What this test asserts is the
-    part that *is* in scope: the DI-resolved service method got called with a mocked
-    repository and no live Postgres.
-    """
+    """500, not 404: `service_error_handler` wraps the route's own HTTPException (a known bug)."""
     mock_get_forum_moderator = AsyncMock(return_value=None)
     monkeypatch.setattr(AdminRepository, "get_forum_moderator", mock_get_forum_moderator)
 
@@ -88,12 +68,6 @@ def test_get_forum_moderator_not_found_reaches_the_route_handlers_404_branch(
 
 
 def test_admin_routes_no_longer_expose_admin_service_to_fastapi_introspection() -> None:
-    """`admin_service` is bound at import time by `fastapi_inject`.
-
-    FastAPI's OpenAPI generation (which walks the visible signature per route) must not see it
-    as a request field -- this is exactly the failure mode `fastapi_inject` exists to prevent
-    (see `tests/unit/di/test_fastapi_inject.py`).
-    """
     schema = TestClient(app).get("/openapi.json").json()
     operation = schema["paths"]["/admin/postgres/users/readonly"]["post"]
     assert "requestBody" in operation

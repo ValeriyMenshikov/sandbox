@@ -13,7 +13,7 @@ from application.clients.grpc.account_proxy import (
 from application.clients.grpc.account_proxy.account_api import AccountApiProxy
 from application.clients.grpc.kafka import kafka_pb2, kafka_pb2_grpc
 from application.clients.grpc.kafka.kafka_api import KafkaStreamService
-from application.dependency.dependency import get_settings
+from application.settings import Settings
 
 
 @contextlib.asynccontextmanager
@@ -35,7 +35,7 @@ async def grpc_server(
     app.state.account_grpc = account_pb2_grpc.AccountServiceStub(channel)
 
     account_service = AccountApiProxy(app.state.account_grpc)
-    kafka_service = KafkaStreamService(settings=get_settings())
+    kafka_service = KafkaStreamService(settings=Settings())
 
     for (
         service_name,

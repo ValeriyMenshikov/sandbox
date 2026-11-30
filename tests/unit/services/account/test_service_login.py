@@ -27,7 +27,7 @@ def test_login_with_unknown_login_raises_wrong_credentials_keyed_under_login() -
     with pytest.raises(WrongCredentialsError) as excinfo:
         asyncio.run(service.login_credentials_check("nouser", "whatever"))
 
-    assert excinfo.value.field == "login"  # Review Focus item 1: NOT "password", even conceptually
+    assert excinfo.value.field == "login"  # dm reports a wrong password under "login" too
 
 
 def test_login_with_wrong_password_also_keys_error_under_login() -> None:
@@ -44,7 +44,7 @@ def test_login_with_wrong_password_also_keys_error_under_login() -> None:
         with pytest.raises(WrongCredentialsError) as excinfo:
             asyncio.run(service.login_credentials_check("realuser", "wrongpass"))
 
-    assert excinfo.value.field == "login"  # Review Focus item 1
+    assert excinfo.value.field == "login"
 
 
 def test_login_inactive_user_raises_forbidden_not_wrong_credentials() -> None:
@@ -63,9 +63,7 @@ def test_login_inactive_user_raises_forbidden_not_wrong_credentials() -> None:
 
 
 def test_login_banned_user_raises_forbidden_not_wrong_credentials() -> None:
-    # dm's AccessPolicy is a [Flags] enum; FullBan = 1 << 2 = 4, NOT 1 -- verified against the
-    # real C# source (Services/DM.Services.Core/Dto/Enums/AccessPolicy.cs) before dispatch,
-    # since a wrong bit value here would silently let banned users log in.
+    # AccessPolicy is a [Flags] enum: FullBan = 1 << 2
     repo = AsyncMock()
     user = AsyncMock()
     user.Activated = True
@@ -103,7 +101,7 @@ def test_login_success_creates_persistent_session_when_remember_me() -> None:
     sessions.add_session.assert_awaited_once()
     _, kwargs = sessions.add_session.call_args
     assert kwargs.get("persistent") is True or sessions.add_session.call_args.args[3] is True
-    assert token  # a non-empty auth token was returned to become the response header
+    assert token
 
 
 def test_logout_removes_only_current_session() -> None:
@@ -174,9 +172,7 @@ def test_logout_all_removes_every_session_except_current() -> None:
 
 
 def test_require_session_rejects_and_removes_expired_non_persistent_session() -> None:
-    # Matches dm's AuthenticationService.Authenticate(authToken): a non-persistent session past
-    # its ExpirationDate is dead, not merely "not found yet" -- it must be rejected AND cleaned
-    # up, not left to rot in Mongo forever.
+    # An expired non-persistent session is rejected and removed, as in dm
     user_id = "11111111-1111-1111-1111-111111111111"
     session_id = "22222222-2222-2222-2222-222222222222"
     sessions = AsyncMock()
@@ -197,10 +193,7 @@ def test_require_session_rejects_and_removes_expired_non_persistent_session() ->
 
 
 def test_require_session_refresh_extends_from_session_expiration_not_now() -> None:
-    # dm's sliding refresh is `session.ExpirationDate + sessionRefreshDelta` (extend the
-    # existing expiry by 20 minutes), NOT "now + a fresh 1-day window" -- verified against
-    # AuthenticationService.cs:116-120. Getting this wrong would grant every near-expiry
-    # request a full new day instead of a modest 20-minute nudge.
+    # dm extends from the session's own expiration by 20 minutes, not from now
     from application.services.account.service import SLIDING_REFRESH_WINDOW
 
     user_id = "11111111-1111-1111-1111-111111111111"

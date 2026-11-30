@@ -2,33 +2,17 @@ from typing import Optional
 
 import httpx
 from httpx import AsyncClient
+from nuke_di import Client
 
 from application.clients.http.base import BaseClient
 from application.clients.http.mailhog.models.models import Item, Messages
-from application.di import DI
-from application.di.types import Client
 from application.logger import get_logger
 from application.services.mail.exceptions import MailNotFoundError
 from application.settings import Settings
 
 
 class MailhogApi(BaseClient, Client):
-    """Singleton HTTP client for the Mailhog API.
-
-    `BaseClient` (`application/clients/http/base.py`) was built for the request-scoped
-    `Configuration(host=..., disable_log=...)` pattern the other `dm_api_account`/
-    `dm_api_forum` proxy clients still use (untouched, out of scope for this task) -- a fresh
-    `httpx.AsyncClient` built per construction. Mailhog is permanent infrastructure, not a
-    client scheduled for deletion, so it gets the same treatment as `PgClient`/`RedisClient`/
-    `ClickHouseClient`: a persistent `httpx.AsyncClient` built once in `connect()` from
-    `Settings()` directly, closed in `disconnect()`, and resolved once at module scope below so
-    `DI.connect()`/`DI.disconnect()` drive its lifecycle automatically.
-
-    `__init__` deliberately does not call `BaseClient.__init__` (that would need a
-    `Configuration` object and build the `AsyncClient` eagerly, before `connect()` runs); it
-    sets the same attributes `BaseClient`'s inherited `post`/`get`/`put`/`delete`/
-    `_send_request` methods expect (`host`, `disable_log`, `session`, `log`) directly.
-    """
+    """Does not call `BaseClient.__init__`: the httpx client is built in `connect()`."""
 
     def __init__(self) -> None:
         settings = Settings()
@@ -84,6 +68,3 @@ class MailhogApi(BaseClient, Client):
         except httpx.HTTPStatusError as e:
             raise MailNotFoundError from e
         return response
-
-
-mailhog_client = DI.resolve(MailhogApi)

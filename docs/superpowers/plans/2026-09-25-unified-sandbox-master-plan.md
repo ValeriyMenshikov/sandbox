@@ -8,7 +8,7 @@
 
 **Architecture:** Один образ приложения (FastAPI + gRPC-серверы), из которого compose запускает API и четыре консьюмера (mail, search-indexer, notifications, kafka-register). Бизнес-логика лежит в доменных сервисах; два HTTP-«фасада» (dm-совместимый `/v1/...` и sandbox-поверхность `/register`, `/account`, …) — тонкие адаптеры над одними и теми же сервисами, без прокси. Vue-фронтенд dm вендорится в репозиторий, страницы игр/сообществ заменяются заглушками.
 
-**Tech Stack:** Python 3.11+, FastAPI, SQLAlchemy 2 (async) + asyncpg, Motor (Mongo), redis-py, aiokafka, aio-pika (RabbitMQ), opensearch-py, aiochclient (ClickHouse), aiosmtplib (mailhog), grpcio + grpcio-reflection, strawberry-graphql, loguru, poetry. DI — копия `nuke/di` (см. Глобальные ограничения).
+**Tech Stack:** Python 3.11+, FastAPI, SQLAlchemy 2 (async) + asyncpg, Motor (Mongo), redis-py, aiokafka, aio-pika (RabbitMQ), opensearch-py, aiochclient (ClickHouse), aiosmtplib (mailhog), grpcio + grpcio-reflection, strawberry-graphql, loguru, uv. DI — библиотека [`nuke-di`](https://github.com/troyan-dy/nuke-di) с PyPI (см. Глобальные ограничения, ADR 0003).
 
 **Spec:** этот документ, разделы «Замороженные контракты» и «Целевая структура» (отдельного спека нет; вопросы объёма закрыты интервью с владельцем 2026-09-25, см. `docs/adr/0001-rewrite-dm-in-python.md`).
 
@@ -20,15 +20,15 @@
 | `/Users/vmenshikov/PycharmProjects/dm` | C#-платформа dm (compose в подкаталоге `DM/`) | только читать: источник контрактов, контроллеров, proto, миграций, шаблонов писем; поднимается локально в Фазе 0 для снятия фикстур; код НЕ менять |
 | `/Users/vmenshikov/PycharmProjects/dm/DM/Web/DM.Web.Modern` | Vue-фронтенд dm | в Фазе 7 копируется в `frontend/` репозитория sandbox |
 | `/Users/vmenshikov/PycharmProjects/dm/DM/Web/DM.Web.Grpc/protos` | `account.proto` dm | контракт gRPC-сервера Фазы 6 |
-| `/Users/vmenshikov/PycharmProjects/nuke/nuke/di` | DI-библиотека владельца | в Фазе 1 копируется в `application/di/` (вместе с шимом вместо `nuke.logging`); оригинал не менять |
+| [`troyan-dy/nuke-di`](https://github.com/troyan-dy/nuke-di) | DI-библиотека (`nuke-di` на PyPI, извлечена из `nuke/di`) | зависимость в `pyproject.toml` (`nuke-di[fastapi]`); вендорная копия `application/di/` удалена (ADR 0003) |
 
 ## Глобальные ограничения
 
 - Все внешние URL/порты, перечисленные в «Замороженные контракты», сохраняются байт-в-байт: на них написаны тесты учеников и уроки.
 - Схемы PG, топики Kafka, таблицы ClickHouse, ключи Redis текущего sandbox — фиксированы («на них завязаны уроки»). Менять имена/структуру нельзя без явного согласия владельца.
 - Mongo, RabbitMQ, OpenSearch, Minio, Jaeger, mailhog, AKHQ остаются в стеке: проект учебный, разнообразие технологий — осознанное требование (ADR 0002), не «улучшать» консолидацией хранилищ.
-- DI — только через копию `/Users/vmenshikov/PycharmProjects/nuke/nuke/di` (пакет `application/di/`): клиенты наследуют `Client`/`NotSingletonClient`, резолв по type hints, `DI.inject` на entrypoint'ах, `DI.mock` в тестах. FastAPI `Depends` для этого не использовать (кроме извлечения заголовков/query).
-- Python ≥ 3.11, poetry, ruff (line-length 120), mypy — конфигурация уже в репо, новый код обязан проходить `make lint` (или эквивалент).
+- DI — только через `nuke-di` (ADR 0003): клиенты наследуют `nuke_di.Client` (все — синглтоны контейнера, `connect()`/`disconnect()`), резолв по type hints; роуты — `nuke_di.fastapi.ClientRouter` + `setup(main_app)`, под-приложения монтируются через `application.dependency.fastapi_di.mount`; консьюмеры — `@nuke_di.entrypoint`; в тестах `DI.mock`/`DI.override` до старта приложения. Модульных синглтонов `x = DI.resolve(X)` нет. FastAPI `Depends` для этого не использовать (кроме извлечения заголовков/query).
+- Python ≥ 3.11, uv, ruff (line-length 120), mypy — конфигурация уже в репо, новый код обязан проходить `make lint` (или эквивалент).
 - Язык кода/идентификаторов — английский; документация и тексты писем — русский (как в текущих уроках).
 - Никаких вызовов старого dm: по завершении фазы прокси-клиент этой области (`application/clients/http/dm_api_account` и т.п.) удаляется.
 - Данные не мигрируются: новый стек стартует с чистых баз + сид-данные (форумы, модераторы, тестовые пользователи) из миграций.
@@ -128,8 +128,7 @@ sandbox/
 │   │                             #   mail-templates/, graphql-schema, kafka-topics.md
 │   └── superpowers/plans/        # этот план + детальные планы фаз
 ├── application/
-│   ├── di/                       # копия nuke/di (+ мини-шим logging вместо nuke.logging)
-│   ├── main.py                   # root-app: обе поверхности, lifespan = DI.connect + gRPC
+│   ├── main.py                   # root-app: обе поверхности, nuke_di.fastapi.setup + lifespan gRPC
 │   ├── consumers/                # entrypoints: mail.py, search_indexer.py,
 │   │                             #   notifications.py, kafka_register.py
 │   ├── api/
@@ -196,7 +195,7 @@ sandbox/
 
 Ключевые задачи (детализировать в плане фазы):
 
-- [ ] Скопировать `nuke/di` → `application/di/`, заменить `nuke.logging` на локальный шим поверх structlog; юнит-тесты резолва/inject/mock.
+- [x] DI: ~~скопировать `nuke/di` → `application/di/`~~ — заменено зависимостью `nuke-di` (ADR 0003).
 - [ ] Перевести существующие клиенты sandbox (redis, kafka, ch, pg, smtp) на протокол `di.Client` (connect/disconnect), собрать lifespan `main.py` через `DI`.
 - [ ] Новый `docker-compose.yml`: вся инфраструктура из таблицы портов (PG+pg_hba из dm, Mongo, Redis, Kafka+ZK+AKHQ, ClickHouse, RMQ, OpenSearch+Dashboards, mailhog, Minio, Jaeger) + `api` + консьюмеры-плейсхолдеры + healthchecks и `depends_on: condition: service_healthy`. Больше никакой внешней сети `dm-full-app`.
 - [ ] Каркас `tests/e2e/` (pytest + httpx против compose) и `tests/contract/` (хелпер сравнения ответа с фикстурой из `docs/contracts/`).

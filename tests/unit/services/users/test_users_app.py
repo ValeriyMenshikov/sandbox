@@ -1,12 +1,6 @@
-"""`users/app.py`: both routes off `Depends(get_users_service)`, onto `fastapi_inject`.
+"""The real UsersService tree (lazy clients) with UsersCache methods patched."""
 
-Same strategy as `tests/unit/services/admin/test_admin_app.py`: `UsersService` is a
-`NotSingletonClient`, so the instance `fastapi_inject` baked into each route at import time
-cannot be grabbed directly -- class-level monkeypatches on `UsersCache` (the first thing
-`UsersService.get_users`/`search_users` call) apply to whatever instance is inside it, with no
-live Redis/Postgres involved.
-"""
-
+from typing import Iterator
 from unittest.mock import AsyncMock
 
 import pytest
@@ -15,11 +9,13 @@ from fastapi.testclient import TestClient
 from application.services.users.app import app
 from application.services.users.repository.users_cache import UsersCache
 from application.services.users.schema import UserSchema, UsersSchema
+from tests.unit.di_app import serve
 
 
 @pytest.fixture()
-def client() -> TestClient:
-    return TestClient(app)
+def client() -> Iterator[TestClient]:
+    with TestClient(serve(app)) as client:
+        yield client
 
 
 def test_get_users_serves_from_the_di_resolved_cache(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

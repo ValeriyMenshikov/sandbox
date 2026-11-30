@@ -16,8 +16,7 @@ RETRY_DELAY_SECONDS = 3.0
 
 
 async def _wait_for_postgres(client: PgClient) -> None:
-    """Same rationale as migrations/ch/01_create_tables.py's _wait_for_clickhouse: the
-    healthcheck and this script both race the same readiness window."""
+    """Retry, as for ClickHouse: healthy is not yet ready."""
     last_error: Optional[Exception] = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:

@@ -1,9 +1,9 @@
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, Header, Response, status
+from fastapi import Header, Response, status
 from fastapi.responses import JSONResponse
+from nuke_di.fastapi import ClientRouter
 
-from application.dependency.fastapi_di import fastapi_inject
 from application.services.account.exceptions import (
     ActivationTokenInvalidError,
     ForbiddenError,
@@ -23,7 +23,7 @@ from application.services.account.service import AccountService
 
 AUTH_TOKEN_HEADER = "X-Dm-Auth-Token"
 
-dm_router = APIRouter(tags=["Account", "Login"])
+dm_router = ClientRouter(tags=["Account", "Login"])
 
 
 def _validation_problem(errors: dict[str, list[str]]) -> JSONResponse:
@@ -46,27 +46,18 @@ def _problem(status_code: int, detail: str) -> JSONResponse:
 
 
 @dm_router.post("/v1/account", status_code=status.HTTP_201_CREATED)
-@fastapi_inject
 async def register(registration: Registration, account_service: AccountService, response: Response) -> Response:
     try:
         await account_service.register(registration)
     except ValidationFailedError as exc:
         return _validation_problem(exc.errors)
     response.headers["Location"] = f"/v1/users/{registration.login}"
-    # Must return the *injected* `response` here, not a fresh `Response(...)`: FastAPI only
-    # merges the injected response's headers onto the final response when the handler returns
-    # non-Response content (fastapi/routing.py's `get_request_handler`); if the handler returns
-    # a `Response` instance directly, that instance is used as-is and the injected one --
-    # along with the `Location` header just set on it -- is silently discarded. Also, that same
-    # if-branch never consults the route decorator's `status_code=201` default (that only
-    # applies in the non-Response-return branch), so the 201 has to be set explicitly here too,
-    # or the injected `Response()`'s own default (200) would win.
+    # A returned Response is sent as is: FastAPI applies neither `Location` set above nor the route's 201
     response.status_code = status.HTTP_201_CREATED
     return response
 
 
 @dm_router.get("/v1/account", response_model=UserEnvelope)
-@fastapi_inject
 async def get_current(
     account_service: AccountService, x_dm_auth_token: Annotated[Optional[str], Header()] = None
 ) -> UserEnvelope | JSONResponse:
@@ -79,7 +70,6 @@ async def get_current(
 
 
 @dm_router.post("/v1/account/password", response_model=UserEnvelope)
-@fastapi_inject
 async def reset_password(request: ResetPasswordRequest, account_service: AccountService) -> UserEnvelope | JSONResponse:
     try:
         return await account_service.reset_password(request)
@@ -88,7 +78,6 @@ async def reset_password(request: ResetPasswordRequest, account_service: Account
 
 
 @dm_router.put("/v1/account/password", response_model=UserEnvelope)
-@fastapi_inject
 async def change_password(
     request: ChangePasswordRequest,
     account_service: AccountService,
@@ -107,7 +96,6 @@ async def change_password(
 
 
 @dm_router.put("/v1/account/email", response_model=UserEnvelope)
-@fastapi_inject
 async def change_email(request: ChangeEmailRequest, account_service: AccountService) -> UserEnvelope | JSONResponse:
     try:
         return await account_service.change_email(request.login, request.password, request.email)
@@ -115,16 +103,9 @@ async def change_email(request: ChangeEmailRequest, account_service: AccountServ
         return _validation_problem(exc.errors)
 
 
-# Registered AFTER the other `PUT /v1/account/...` routes above (`password`, `email`), not before
-# them, even though the C# source (AccountController.cs:61) declares `{token}` first. ASP.NET
-# Core's router matches by segment *specificity* -- a literal segment always outranks a `{token}`
-# parameter regardless of declaration order -- but Starlette's router matches in *registration*
-# order with no specificity ranking. Registering this before the literal routes would make
-# `PUT /v1/account/password` and `PUT /v1/account/email` both get silently swallowed by this
-# handler (with `token="password"` / `token="email"`), which is exactly what happened here before
-# this was reordered (caught by tests/unit/contract/test_account_contracts.py).
+# After `PUT .../password` and `.../email`: Starlette matches routes in registration order, so `{token}` first
+# would swallow them
 @dm_router.put("/v1/account/{token}", response_model=UserEnvelope)
-@fastapi_inject
 async def activate(token: str, account_service: AccountService) -> UserEnvelope | JSONResponse:
     try:
         envelope = await account_service.activate(token)
@@ -134,7 +115,6 @@ async def activate(token: str, account_service: AccountService) -> UserEnvelope 
 
 
 @dm_router.post("/v1/account/login", response_model=UserEnvelope)
-@fastapi_inject
 async def login(
     credentials: LoginCredentials, account_service: AccountService, response: Response
 ) -> UserEnvelope | JSONResponse:
@@ -149,7 +129,6 @@ async def login(
 
 
 @dm_router.delete("/v1/account/login", status_code=204)
-@fastapi_inject
 async def logout(
     account_service: AccountService, x_dm_auth_token: Annotated[Optional[str], Header()] = None
 ) -> Response:
@@ -163,7 +142,6 @@ async def logout(
 
 
 @dm_router.delete("/v1/account/login/all", status_code=204)
-@fastapi_inject
 async def logout_all(
     account_service: AccountService, x_dm_auth_token: Annotated[Optional[str], Header()] = None
 ) -> Response:

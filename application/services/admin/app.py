@@ -1,9 +1,9 @@
 import uuid
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, status
+from nuke_di.fastapi import ClientRouter
 
-from application.dependency.fastapi_di import fastapi_inject
 from application.logger import LOGGER
 from application.services.admin.schema import (
     CreateReadOnlyUserRequest,
@@ -20,7 +20,7 @@ from application.services.admin.service import AdminService
 from application.utils import service_error_handler
 
 app = FastAPI(title="Admin API")
-router = APIRouter(
+router = ClientRouter(
     prefix="/admin",
     tags=["Admin"],
 )
@@ -31,7 +31,6 @@ router = APIRouter(
     response_model=CreateReadOnlyUserResponse,
     status_code=status.HTTP_201_CREATED,
 )
-@fastapi_inject
 async def create_readonly_user(
     request: CreateReadOnlyUserRequest,
     admin_service: AdminService,
@@ -39,17 +38,11 @@ async def create_readonly_user(
     r"""
     Создает пользователя PostgreSQL с правами только на чтение и сроком действия.
 
-    `username`/`password` must not contain a single quote ('), double quote ("), or backslash
-    (\): `CREATE USER` is a PostgreSQL utility statement and cannot use bind parameters, so these
-    values are interpolated as SQL string literals. Values containing those characters are
-    rejected with 422 (see `CreateReadOnlyUserRequest`'s validator) before any SQL is built.
+    `username`/`password` не могут содержать `'`, `"` и `\` (ответ 422).
     """
     async with service_error_handler():
-        # Bug fix: expiration_days is Optional (schema default 30), but a client sending an
-        # explicit `"expiration_days": null` reached timedelta(days=None) and crashed with
-        # TypeError. Fall back to the field's own default instead of trusting None through.
+        # An explicit `"expiration_days": null` gets the default too
         expiration_days = request.expiration_days if request.expiration_days is not None else 30
-        # Создаем дату истечения прав без информации о часовом поясе
         expiration_date = datetime.now() + timedelta(days=expiration_days)
 
         await admin_service.create_readonly_user(
@@ -72,7 +65,6 @@ async def create_readonly_user(
     response_model=RevokeUserAccessResponse,
     status_code=status.HTTP_200_OK,
 )
-@fastapi_inject
 async def revoke_user_access(
     username: str,
     admin_service: AdminService,
@@ -94,7 +86,6 @@ async def revoke_user_access(
     response_model=UserExpirationResponse,
     status_code=status.HTTP_200_OK,
 )
-@fastapi_inject
 async def get_user_expiration_date(
     username: str,
     admin_service: AdminService,
@@ -105,10 +96,8 @@ async def get_user_expiration_date(
     async with service_error_handler():
         expiration_date = await admin_service.get_user_expiration_date(username=username)
 
-        # Убедимся, что обе даты имеют одинаковый тип (без информации о часовом поясе)
         now = datetime.now()
         if expiration_date.tzinfo is not None:
-            # Если expiration_date содержит информацию о часовом поясе, удалим ее
             expiration_date = expiration_date.replace(tzinfo=None)
 
         days_left = (expiration_date - now).days
@@ -125,7 +114,6 @@ async def get_user_expiration_date(
     response_model=ExtendUserAccessResponse,
     status_code=status.HTTP_200_OK,
 )
-@fastapi_inject
 async def extend_user_access(
     username: str,
     request: ExtendUserAccessRequest,
@@ -140,7 +128,6 @@ async def extend_user_access(
             days_to_extend=request.days_to_extend,
         )
 
-        # Убедимся, что дата не содержит информацию о часовом поясе
         if new_expiration_date.tzinfo is not None:
             new_expiration_date = new_expiration_date.replace(tzinfo=None)
 
@@ -163,7 +150,6 @@ async def extend_user_access(
     response_model=UpsertForumModeratorResponse,
     status_code=status.HTTP_201_CREATED,
 )
-@fastapi_inject
 async def upsert_forum_moderator(
     request: UpsertForumModeratorRequest,
     admin_service: AdminService,
@@ -188,7 +174,6 @@ async def upsert_forum_moderator(
     response_model=GetForumModeratorResponse,
     status_code=status.HTTP_200_OK,
 )
-@fastapi_inject
 async def get_forum_moderator(
     forum_moderator_id: uuid.UUID,
     admin_service: AdminService,

@@ -1,13 +1,19 @@
 import json
 
+from nuke_di import Client
 from redis.asyncio.client import Redis
 
 from application.clients.http.dm_api_account.models.api_models import UserDetailsEnvelope
+from application.data_access.redis.access import RedisClient
 
 
-class AccountCache:
-    def __init__(self, redis: Redis):
-        self.redis = redis
+class AccountCache(Client):
+    def __init__(self, redis_client: RedisClient) -> None:
+        self.redis_client = redis_client
+
+    @property
+    def redis(self) -> Redis:
+        return self.redis_client.connection
 
     async def get_login(self, token: str) -> str | None:
         async with self.redis as redis:

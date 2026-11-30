@@ -1,15 +1,15 @@
 from typing import Annotated
 
-from fastapi import APIRouter, FastAPI, Header, HTTPException, Response, status
+from fastapi import FastAPI, Header, HTTPException, Response, status
+from nuke_di.fastapi import ClientRouter
 
-from application.dependency.fastapi_di import fastapi_inject
 from application.services.account.exceptions import ForbiddenError, UnauthenticatedError, WrongCredentialsError
 from application.services.account.schema import LoginCredentials, UserEnvelope
 from application.services.account.service import AccountService
 
 app = FastAPI(title="Auth API")
 
-router = APIRouter(
+router = ClientRouter(
     prefix="/auth",
     tags=["Auth"],
 )
@@ -20,7 +20,6 @@ router = APIRouter(
     summary="Авторизация",
     description="Метод для авторизации пользователя",
 )
-@fastapi_inject
 async def auth(login_credentials: LoginCredentials, account_service: AccountService) -> UserEnvelope:
     try:
         envelope, token = await account_service.login(login_credentials)
@@ -37,7 +36,6 @@ async def auth(login_credentials: LoginCredentials, account_service: AccountServ
     summary="Выход",
     description="Метод для выхода пользователя",
 )
-@fastapi_inject
 async def logout(
     account_service: AccountService,
     token: Annotated[str, Header(description="Авторизационный токен")],
@@ -54,7 +52,6 @@ async def logout(
     summary="Выход",
     description="Метод для выхода пользователя со всех устройств",
 )
-@fastapi_inject
 async def logout_all(
     account_service: AccountService,
     token: Annotated[str, Header(description="Авторизационный токен")],

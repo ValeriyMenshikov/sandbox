@@ -1,11 +1,4 @@
-"""MongoClient: connect() builds the motor-backed database handle, disconnect() closes it.
-
-Unlike PgClient's lazy `create_async_engine`/RedisClient's lazy `redis.asyncio.Redis`,
-`AsyncIOMotorClient` construction is also non-blocking (no socket opened until a command is
-issued), but `client.database.name` still requires a real, reachable Mongo to resolve the
-default database against -- matching the existing `test_pg_client.py`/`test_redis_client.py`
-precedent of exercising the real client against the live compose stack's infra.
-"""
+"""Needs a live Mongo."""
 
 import asyncio
 

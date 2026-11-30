@@ -10,11 +10,7 @@ logger = logging.getLogger(__name__)
 async def consume_queue(
     rabbit_client: RabbitClient, queue_name: str, handler: Callable[[dict], Awaitable[None]]
 ) -> None:
-    """Drain `queue_name` forever, calling `handler` for every message body and acking on success.
-
-    Uses a passive `get_queue` lookup, not `declare_queue`: the mail topology is already declared
-    durable by `RabbitClient.connect()`, so this consumer only needs to attach to it.
-    """
+    """Consume `queue_name` forever; the queue is declared by `RabbitClient.connect()`."""
     assert rabbit_client.channel is not None, "RabbitClient is not connected"
     queue = await rabbit_client.channel.get_queue(queue_name)
     async with queue.iterator() as queue_iter:
