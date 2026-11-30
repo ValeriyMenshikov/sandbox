@@ -12,7 +12,10 @@ from tests.unit.orm_users import orm_user
 
 def _service(account_repository: AsyncMock, rabbit_client: AsyncMock) -> AccountService:
     return AccountService(
-        account_repository=account_repository, rabbit_client=rabbit_client, session_repository=AsyncMock()
+        account_repository=account_repository,
+        rabbit_client=rabbit_client,
+        settings_repository=AsyncMock(),
+        session_repository=AsyncMock(),
     )
 
 

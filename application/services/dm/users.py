@@ -82,7 +82,7 @@ def to_user(user: Any) -> User:
     return User(**_general(user))
 
 
-def to_user_details(user: Any) -> UserDetails:
+def to_user_details(user: Any, settings: Optional[UserSettings] = None) -> UserDetails:
     return UserDetails(
         **_general(user),
         registration=user.RegistrationDate,
@@ -90,4 +90,5 @@ def to_user_details(user: Any) -> UserDetails:
         skype=user.Skype,
         original_picture_url=user.ProfilePictureUrl,
         info=user.Info,
+        settings=settings or UserSettings(),
     )

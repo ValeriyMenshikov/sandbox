@@ -1,20 +1,26 @@
 from typing import Annotated
 
 from fastapi import FastAPI, Header, HTTPException, Query, Response, status
-from httpx import HTTPStatusError
 from nuke_di.fastapi import ClientRouter
 from starlette.responses import JSONResponse
 
-from application.clients.http.dm_api_account.models.api_models import (
-    ChangeEmail,
-    ChangePassword,
-    ResetPassword,
+from application.services.account.schema import (
+    ChangeEmailRequest as ChangeEmail,
+)
+from application.services.account.schema import (
+    ChangePasswordRequest as ChangePassword,
+)
+from application.services.account.schema import (
+    ResetPasswordRequest as ResetPassword,
+)
+from application.services.account.schema import (
     UserDetailsEnvelope,
     UserEnvelope,
 )
 from application.services.accountv2.exceptions import AuthorizationError, EmailNotRegisteredError
 from application.services.accountv2.schema import UserSchema
 from application.services.accountv2.service import AccountService
+from application.services.dm.problems import DmError
 
 app = FastAPI(title="Account API")
 router = ClientRouter(prefix="/account", tags=["Account"])
@@ -29,7 +35,10 @@ async def get_info(
     token: Annotated[str, Header(description="Авторизационный токен")],
     account_service: AccountService,
 ) -> UserDetailsEnvelope:
-    return await account_service.get_info(token=token)
+    try:
+        return await account_service.get_info(token=token)
+    except DmError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=e.body()) from e
 
 
 @router.patch(
@@ -58,7 +67,10 @@ async def reset_password(
     reset_password_model: ResetPassword,
     account_service: AccountService,
 ) -> UserEnvelope:
-    return await account_service.reset_password(reset_password_model=reset_password_model)
+    try:
+        return await account_service.reset_password(reset_password_model=reset_password_model)
+    except DmError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=e.body()) from e
 
 
 @router.put(
@@ -76,8 +88,8 @@ async def change_password(
     try:
         response = await account_service.change_password(change_password_model=change_password_model)
         return response
-    except HTTPStatusError as e:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=e.response.json()) from e
+    except DmError as e:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=e.body()) from e
 
 
 @router.put(
@@ -89,7 +101,10 @@ async def change_email(
     change_mail_model: ChangeEmail,
     account_service: AccountService,
 ) -> UserEnvelope:
-    return await account_service.change_email(change_mail_model=change_mail_model)
+    try:
+        return await account_service.change_email(change_mail_model=change_mail_model)
+    except DmError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=e.body()) from e
 
 
 @router.delete(

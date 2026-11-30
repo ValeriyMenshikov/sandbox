@@ -3,8 +3,6 @@
 Kafka and RabbitMQ connect with I/O and are patched; the other clients connect lazily.
 """
 
-import contextlib
-from typing import AsyncGenerator
 from unittest.mock import AsyncMock
 
 import pytest
@@ -18,11 +16,7 @@ from application.clients.db.mongo.access import MongoClient
 from application.data_access.ch.access import ClickHouseClient
 from application.data_access.pg.access import PgClient
 from application.data_access.redis.access import RedisClient
-
-
-@contextlib.asynccontextmanager
-async def _fake_grpc_server(_app: object, _interceptors: list) -> AsyncGenerator[None, None]:
-    yield
+from application.grpc import GrpcServer
 
 
 def test_lifespan_connects_and_disconnects_every_route_client(
@@ -34,7 +28,8 @@ def test_lifespan_connects_and_disconnects_every_route_client(
         lambda **_kwargs: fake_aiokafka_producer,
     )
     monkeypatch.setattr("application.clients.brokers.rabbit.producer.aio_pika.connect_robust", AsyncMock())
-    monkeypatch.setattr(main_module, "grpc_server", _fake_grpc_server)
+    monkeypatch.setattr(GrpcServer, "connect", AsyncMock())
+    monkeypatch.setattr(GrpcServer, "disconnect", AsyncMock())
 
     with TestClient(main_module.main_app):
         assert global_di.connected is True

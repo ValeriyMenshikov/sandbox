@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Optional
 
 from nuke_di import Client
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from application.clients.db.pg.dm.orm_models import Token, User
 from application.data_access.pg.access import PgClient
@@ -57,6 +57,12 @@ class AccountRepository(Client):
         async with self._pg_client.session() as session:
             result = await session.execute(select(User).where(User.UserId == user_id))
             return result.scalar_one_or_none()
+
+    async def touch(self, user_id: uuid.UUID) -> None:
+        """Set LastVisitDate, as dm does on a visit: the community list shows users seen within 30 days."""
+        async with self._pg_client.session() as session:
+            await session.execute(update(User).where(User.UserId == user_id).values(LastVisitDate=func.now()))
+            await session.commit()
 
     async def login_taken(self, login: str) -> bool:
         return await self.get_by_login(login) is not None

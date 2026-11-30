@@ -6,6 +6,7 @@ import pytest
 
 from application.services.account.exceptions import ForbiddenError, UnauthenticatedError, WrongCredentialsError
 from application.services.account.service import AccountService
+from application.services.dm.users import UserSettings
 from tests.unit.orm_users import orm_user
 
 
@@ -15,6 +16,7 @@ def _service(
     return AccountService(
         account_repository=account_repository or AsyncMock(),
         rabbit_client=AsyncMock(),
+        settings_repository=AsyncMock(get=AsyncMock(return_value=UserSettings())),
         session_repository=session_repository or AsyncMock(),
     )
 

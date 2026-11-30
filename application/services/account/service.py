@@ -24,6 +24,7 @@ from application.services.account.schema import (
     UserEnvelope,
 )
 from application.services.account.security import decode_auth_token, encode_auth_token, hash_password, verify_password
+from application.services.community.settings import UserSettingsRepository
 from application.services.dm.events import Event
 from application.services.dm.users import to_user, to_user_details
 
@@ -69,12 +70,15 @@ class AccountService(Client):
         account_repository: AccountRepository,
         rabbit_client: RabbitClient,
         session_repository: SessionRepository,
+        settings_repository: UserSettingsRepository,
     ) -> None:
         self._account_repository = account_repository
         self._rabbit_client = rabbit_client
         self._session_repository = session_repository
+        self._settings_repository = settings_repository
 
-    async def register(self, registration: Registration) -> None:
+    async def register(self, registration: Registration) -> str:
+        """Register the user and return their id."""
         errors: dict[str, list[str]] = {}
 
         if not registration.login:
@@ -120,6 +124,7 @@ class AccountService(Client):
             mail.build_activation_email(registration.login, registration.email, str(token.TokenId)),
         )
         await self._rabbit_client.publish_event(Event.NEW_USER.routing_key, Event.NEW_USER.type, str(user.UserId))
+        return str(user.UserId)
 
     async def activate(self, token: str) -> UserEnvelope:
         try:
@@ -176,6 +181,7 @@ class AccountService(Client):
             str(user.UserId), session_id, expiration, persistent=credentials.remember_me
         )
 
+        await self._account_repository.touch(user.UserId)  # type: ignore[arg-type]
         token = encode_auth_token(str(user.UserId), session_id)
         envelope = _envelope(user)
         return envelope, token
@@ -218,7 +224,7 @@ class AccountService(Client):
         user = await self.authenticate(auth_token)
         if user is None:
             raise UnauthenticatedError()
-        return UserDetailsEnvelope(resource=to_user_details(user))
+        return UserDetailsEnvelope(resource=to_user_details(user, await self._settings_repository.get(user.UserId)))
 
     async def authenticate(self, auth_token: str | None) -> OrmUser | None:
         """The user of a valid session, or None: dm treats a bad token as a guest."""
@@ -228,6 +234,7 @@ class AccountService(Client):
             user_id, _ = await self._require_session(auth_token)
         except UnauthenticatedError:
             return None
+        await self._account_repository.touch(uuid.UUID(user_id))
         return await self._account_repository.get_by_id(uuid.UUID(user_id))
 
     async def reset_password(self, request: ResetPasswordRequest) -> UserEnvelope:

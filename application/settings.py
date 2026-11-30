@@ -1,30 +1,27 @@
 from pydantic_settings import BaseSettings
 
-BASE_HOST = "185.185.143.231"
+# Defaults are the docker-compose service names; outside compose set the hosts in the environment
 
 
 class Settings(BaseSettings):
-    HTTP_API_ACCOUNT: str = f"http://{BASE_HOST}:5051/"
-    HTTP_API_LOGIN: str = f"http://{BASE_HOST}:5051/"
-    HTTP_API_FORUM: str = f"http://{BASE_HOST}:5051/"
-    HTTP_MAILHOG: str = f"http://{BASE_HOST}:5025/"
+    HTTP_MAILHOG: str = "http://mailhog:8025/"
     DISABLE_LOG: bool = True
-    DB_HOST: str = BASE_HOST
+    DB_HOST: str = "postgres"
     DB_PORT: int = 5432
     DB_USER: str = "postgres"
     DB_PASSWORD: str = "QAZWSX_EDC_2026"
     DB_DRIVER: str = "postgresql+asyncpg"
     DB_NAME: str = "dm3.5"
-    CACHE_HOST: str = "redis-sandbox"
+    CACHE_HOST: str = "cache"
     CACHE_PORT: int = 6379
     CACHE_DB: int = 0
-    CH_HOST: str = BASE_HOST
+    CH_HOST: str = "clickhouse"
     CH_PORT: int = 8123
     CH_DB: str = "sandbox"
     CH_USER: str = ""
     CH_PASSWORD: str = ""
     MAIL_FROM: str = '"DM.am" <info@dm.am>'
-    SMTP_HOST: str = BASE_HOST
+    SMTP_HOST: str = "mailhog"
     SMTP_PORT: int = 1025
     SMTP_PASSWORD: str = ""
     KAFKA_URL: str = "kafka:19092"
