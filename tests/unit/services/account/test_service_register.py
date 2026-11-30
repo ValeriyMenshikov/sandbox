@@ -9,19 +9,16 @@ from application.services.account.schema import Registration
 from application.services.account.service import AccountService
 
 
-def _service(account_repository: AsyncMock, rabbit_client: AsyncMock, kafka_producer: AsyncMock) -> AccountService:
+def _service(account_repository: AsyncMock, rabbit_client: AsyncMock) -> AccountService:
     return AccountService(
-        account_repository=account_repository,
-        rabbit_client=rabbit_client,
-        kafka_producer=kafka_producer,
-        session_repository=AsyncMock(),
+        account_repository=account_repository, rabbit_client=rabbit_client, session_repository=AsyncMock()
     )
 
 
 def test_register_rejects_too_short_login() -> None:
     repo = AsyncMock(spec=AccountRepository)
     repo.email_taken.return_value = False
-    service = _service(repo, AsyncMock(), AsyncMock())
+    service = _service(repo, AsyncMock())
 
     with pytest.raises(ValidationFailedError) as excinfo:
         asyncio.run(service.register(Registration(login="a", email="a@b.invalid", password="longenough")))
@@ -33,7 +30,7 @@ def test_register_rejects_too_short_password() -> None:
     repo = AsyncMock(spec=AccountRepository)
     repo.login_taken.return_value = False
     repo.email_taken.return_value = False
-    service = _service(repo, AsyncMock(), AsyncMock())
+    service = _service(repo, AsyncMock())
 
     with pytest.raises(ValidationFailedError) as excinfo:
         asyncio.run(service.register(Registration(login="validlogin", email="a@b.invalid", password="short")))
@@ -45,7 +42,7 @@ def test_register_rejects_taken_login() -> None:
     repo = AsyncMock(spec=AccountRepository)
     repo.login_taken.return_value = True
     repo.email_taken.return_value = False
-    service = _service(repo, AsyncMock(), AsyncMock())
+    service = _service(repo, AsyncMock())
 
     with pytest.raises(ValidationFailedError) as excinfo:
         asyncio.run(service.register(Registration(login="takenlogin", email="a@b.invalid", password="longenough")))
@@ -56,7 +53,7 @@ def test_register_rejects_taken_login() -> None:
 def test_register_rejects_invalid_email_format() -> None:
     repo = AsyncMock(spec=AccountRepository)
     repo.login_taken.return_value = False
-    service = _service(repo, AsyncMock(), AsyncMock())
+    service = _service(repo, AsyncMock())
 
     with pytest.raises(ValidationFailedError) as excinfo:
         asyncio.run(service.register(Registration(login="validlogin", email="not-an-email", password="longenough")))
@@ -64,7 +61,8 @@ def test_register_rejects_invalid_email_format() -> None:
     assert excinfo.value.errors == {"email": ["Invalid"]}
 
 
-def test_register_success_creates_user_publishes_mail_and_kafka_event() -> None:
+def test_register_success_creates_user_and_publishes_mail() -> None:
+    # No Kafka event: `register-events` is the input of async registration, a success event there would loop
     repo = AsyncMock(spec=AccountRepository)
     repo.login_taken.return_value = False
     repo.email_taken.return_value = False
@@ -75,8 +73,7 @@ def test_register_success_creates_user_publishes_mail_and_kafka_event() -> None:
     token.TokenId = "22222222-2222-2222-2222-222222222222"
     repo.create_token.return_value = token
     rabbit = AsyncMock()
-    kafka = AsyncMock()
-    service = _service(repo, rabbit, kafka)
+    service = _service(repo, rabbit)
 
     asyncio.run(
         service.register(Registration(login="validlogin", email="valid@example.invalid", password="longenough"))
@@ -89,4 +86,3 @@ def test_register_success_creates_user_publishes_mail_and_kafka_event() -> None:
     assert exchange_name == "dm.mail.sending"
     assert body["address"] == "valid@example.invalid"
     assert "activate/22222222-2222-2222-2222-222222222222" in body["body"]
-    kafka.send.assert_awaited_once()

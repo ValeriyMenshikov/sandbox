@@ -14,7 +14,6 @@ def _service(account_repository: AsyncMock | None = None) -> AccountService:
     return AccountService(
         account_repository=account_repository or AsyncMock(),
         rabbit_client=AsyncMock(),
-        kafka_producer=AsyncMock(),
         session_repository=AsyncMock(),
     )
 
@@ -79,9 +78,7 @@ def test_change_password_ignores_login_field_entirely() -> None:
         "persistent": False,
         "invisible": False,
     }
-    service = AccountService(
-        account_repository=repo, rabbit_client=AsyncMock(), kafka_producer=AsyncMock(), session_repository=sessions
-    )
+    service = AccountService(account_repository=repo, rabbit_client=AsyncMock(), session_repository=sessions)
 
     with patch("application.services.account.service.decode_auth_token", return_value=(user_id, session_id)):
         with patch("application.services.account.service.verify_password", return_value=True):
@@ -125,9 +122,7 @@ def test_change_password_by_token_does_not_touch_sessions() -> None:
     user.Activated = True
     repo.get_by_id.return_value = user
     sessions = AsyncMock()
-    service = AccountService(
-        account_repository=repo, rabbit_client=AsyncMock(), kafka_producer=AsyncMock(), session_repository=sessions
-    )
+    service = AccountService(account_repository=repo, rabbit_client=AsyncMock(), session_repository=sessions)
 
     asyncio.run(
         service.change_password_by_token(
@@ -194,9 +189,7 @@ def test_change_email_success_deactivates_and_publishes_activation_email() -> No
     refreshed.Activated = False
     repo.get_by_id.return_value = refreshed
     rabbit = AsyncMock()
-    service = AccountService(
-        account_repository=repo, rabbit_client=rabbit, kafka_producer=AsyncMock(), session_repository=AsyncMock()
-    )
+    service = AccountService(account_repository=repo, rabbit_client=rabbit, session_repository=AsyncMock())
 
     with patch("application.services.account.service.verify_password", return_value=True):
         envelope = asyncio.run(service.change_email(login="alice", password="correct", new_email="new@example.invalid"))

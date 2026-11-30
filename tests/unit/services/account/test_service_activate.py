@@ -12,7 +12,6 @@ def _service(account_repository: AsyncMock) -> AccountService:
     return AccountService(
         account_repository=account_repository,
         rabbit_client=AsyncMock(),
-        kafka_producer=AsyncMock(),
         session_repository=AsyncMock(),
     )
 

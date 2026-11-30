@@ -6,6 +6,7 @@ Needs the stack and `docker compose --profile consumers up -d consumer-mail`.
 import base64
 import re
 import time
+import uuid
 
 import httpx
 import pytest
@@ -31,7 +32,9 @@ def _parse_activation_token(email_body: str) -> str:
 
 
 def test_full_account_flow(e2e_stack_ready: None) -> None:
-    login, password, email = "e2e-flow-user", "e2eFlowPass123", "e2e-flow-user@example.invalid"
+    # Unique per run: the stack keeps its database between runs
+    login = f"e2e-{uuid.uuid4().hex[:12]}"
+    password, email = "e2eFlowPass123", f"{login}@example.invalid"
 
     # POST /account is redirected (307) to the mount root /account/
     register_response = httpx.post(

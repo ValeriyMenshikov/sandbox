@@ -3,7 +3,6 @@ from datetime import datetime, timedelta, timezone
 
 from nuke_di import Client
 
-from application.clients.brokers.kafka.producer import KafkaProducer
 from application.clients.brokers.rabbit.producer import RabbitClient
 from application.clients.db.pg.dm.orm_models import User as OrmUser
 from application.services.account import mail
@@ -63,12 +62,10 @@ class AccountService(Client):
         self,
         account_repository: AccountRepository,
         rabbit_client: RabbitClient,
-        kafka_producer: KafkaProducer,
         session_repository: SessionRepository,
     ) -> None:
         self._account_repository = account_repository
         self._rabbit_client = rabbit_client
-        self._kafka_producer = kafka_producer
         self._session_repository = session_repository
 
     async def register(self, registration: Registration) -> None:
@@ -114,10 +111,6 @@ class AccountService(Client):
             "dm.mail.sending",
             "",
             mail.build_activation_email(registration.login, registration.email, str(token.TokenId)),
-        )
-        await self._kafka_producer.send(
-            topic="register-events",
-            message={"login": registration.login, "email": registration.email},
         )
 
     async def activate(self, token: str) -> UserEnvelope:
