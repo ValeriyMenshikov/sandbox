@@ -1,10 +1,10 @@
 {
-  "_label": "dm POST /v1/account/login inactive-user response, derived from C# source (LoginApiService.cs:63-69)",
+  "_label": "HttpException 403. dm ProblemDetails (ErrorHandlingMiddleware + ASP.NET Core 6 ProblemDetailsFactory); traceId is normalized",
   "status_code": 403,
   "body": {
-    "type": "about:blank",
+    "type": "https://tools.ietf.org/html/rfc7231#section-6.5.3",
     "title": "User is inactive. Address the technical support for more details",
     "status": 403,
-    "detail": "User is inactive. Address the technical support for more details"
+    "traceId": "*"
   }
 }

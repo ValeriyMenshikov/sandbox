@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 
 from application.clients.db.pg.dm.orm_models import Token, User
 from application.data_access.pg.access import PgClient
+from application.services.dm.users import ROLE_PLAYER
 
 
 class AccountRepository(Client):
@@ -27,7 +28,7 @@ class AccountRepository(Client):
             PasswordHash=password_hash,
             Salt=salt,
             RegistrationDate=func.now(),
-            Role=0,
+            Role=ROLE_PLAYER,
             AccessPolicy=0,
             RatingDisabled=False,
             QualityRating=0,

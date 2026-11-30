@@ -3,8 +3,8 @@ from dataclasses import dataclass
 
 from aiokafka import AIOKafkaConsumer
 
-from application.clients.http.dm_api_account.models.api_models import Registration
 from application.logger import LOGGER
+from application.services.account.schema import Registration
 from application.services.register.service import RegisterService
 
 

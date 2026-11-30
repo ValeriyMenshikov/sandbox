@@ -1,10 +1,15 @@
 {
-  "_label": "dm POST /v1/account login-too-short response, derived from C# source, not a live capture",
+  "_label": "FluentValidation failure: PascalCase keys. dm ProblemDetails (ErrorHandlingMiddleware + ASP.NET Core 6 ProblemDetailsFactory); traceId is normalized",
   "status_code": 400,
   "body": {
     "type": "https://tools.ietf.org/html/rfc7231#section-6.5.1",
-    "title": "One or more validation errors occurred.",
+    "title": "Validation failed",
     "status": 400,
-    "errors": {"login": ["Short"]}
+    "traceId": "*",
+    "errors": {
+      "Login": [
+        "Short"
+      ]
+    }
   }
 }

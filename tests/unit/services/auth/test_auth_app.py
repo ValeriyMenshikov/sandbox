@@ -6,10 +6,12 @@ from fastapi.testclient import TestClient
 from nuke_di import DI
 
 from application.services.account.exceptions import ForbiddenError, UnauthenticatedError, WrongCredentialsError
-from application.services.account.schema import User, UserEnvelope
+from application.services.account.schema import UserEnvelope
 from application.services.account.service import AccountService
 from application.services.auth.app import app
+from application.services.dm.users import to_user
 from tests.unit.di_app import serve
+from tests.unit.orm_users import orm_user
 
 
 @pytest.fixture
@@ -22,7 +24,7 @@ def fake_account() -> Iterator[tuple[TestClient, AsyncMock]]:
 
 def test_auth_success_returns_token_in_response_body_not_header(fake_account: tuple[TestClient, AsyncMock]) -> None:
     client, service = fake_account
-    envelope = UserEnvelope(resource=User(user_id="u1", login="alice", email="a@b.invalid", activated=True))
+    envelope = UserEnvelope(resource=to_user(orm_user(Login="alice")))
     service.login.return_value = (envelope, "the-real-token")
 
     response = client.post("/auth/auth", json={"login": "alice", "password": "correct", "rememberMe": True})
@@ -31,7 +33,7 @@ def test_auth_success_returns_token_in_response_body_not_header(fake_account: tu
     # Frozen contract: the token is in the body, not in X-Dm-Auth-Token
     assert "x-dm-auth-token" not in {k.lower() for k in response.headers}
     assert response.json()["metadata"]["token"] == "the-real-token"
-    assert response.json()["resource"]["userId"] == "u1"
+    assert response.json()["resource"]["login"] == "alice"
 
 
 def test_auth_wrong_credentials_returns_400_keyed_under_field(fake_account: tuple[TestClient, AsyncMock]) -> None:

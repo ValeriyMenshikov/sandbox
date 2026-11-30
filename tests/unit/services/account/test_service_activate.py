@@ -6,6 +6,7 @@ import pytest
 
 from application.services.account.exceptions import ActivationTokenInvalidError
 from application.services.account.service import AccountService
+from tests.unit.orm_users import orm_user
 
 
 def _service(account_repository: AsyncMock) -> AccountService:
@@ -38,7 +39,7 @@ def test_activate_success_marks_user_activated_and_token_removed() -> None:
     token.TokenId = uuid.uuid4()
     token.UserId = uuid.uuid4()
     repo.find_valid_token.return_value = token
-    activated_user = AsyncMock()
+    activated_user = orm_user()
     activated_user.UserId = token.UserId
     activated_user.Login = "alice"
     activated_user.Email = "alice@example.invalid"
@@ -50,4 +51,5 @@ def test_activate_success_marks_user_activated_and_token_removed() -> None:
 
     repo.mark_activated.assert_awaited_once_with(token.UserId)
     repo.mark_token_removed.assert_awaited_once_with(token.TokenId)
-    assert envelope.resource.activated is True
+    assert envelope.resource.login == "alice"
+    assert envelope.resource.roles == ["Guest", "Player"]

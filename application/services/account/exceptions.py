@@ -1,35 +1,36 @@
-class AccountError(Exception):
-    """Base of the domain errors of the account service."""
+from application.services.dm.problems import UNAUTHENTICATED, DmBadRequestError, DmError, DmValidationError
 
 
-class ValidationFailedError(AccountError):
-    """`errors` in dm's shape: `{field: [message, ...]}`."""
-
-    def __init__(self, errors: dict[str, list[str]]) -> None:
-        self.errors = errors
-        super().__init__(str(errors))
+class ValidationFailedError(DmValidationError):
+    """`errors` keyed by dm's property names: `{"Login": ["Taken"]}`."""
 
 
-class ActivationTokenInvalidError(AccountError):
+class ActivationTokenInvalidError(DmError):
     """Unknown, expired or used token: one 410 for all three, as in dm."""
 
+    def __init__(self) -> None:
+        super().__init__(410, "Activation token is invalid! Address the technical support for further assistance")
 
-class WrongCredentialsError(AccountError):
-    """Wrong login or password; `field` and `message` as dm sends them."""
+
+class WrongCredentialsError(DmBadRequestError):
+    """Wrong login or password: dm reports both under `login`."""
 
     def __init__(self, field: str, message: str) -> None:
+        super().__init__({field: [message]})
         self.field = field
         self.message = message
-        super().__init__(message)
 
 
-class ForbiddenError(AccountError):
+class ForbiddenError(DmError):
     """Banned, inactive or removed account: 403."""
 
     def __init__(self, detail: str) -> None:
+        super().__init__(403, detail)
         self.detail = detail
-        super().__init__(detail)
 
 
-class UnauthenticatedError(AccountError):
+class UnauthenticatedError(DmError):
     """No valid session: 401."""
+
+    def __init__(self) -> None:
+        super().__init__(401, UNAUTHENTICATED)

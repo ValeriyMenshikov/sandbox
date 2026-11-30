@@ -20,10 +20,12 @@ from application.services.account.schema import (
     LoginCredentials,
     Registration,
     ResetPasswordRequest,
-    User,
+    UserDetailsEnvelope,
     UserEnvelope,
 )
 from application.services.account.security import decode_auth_token, encode_auth_token, hash_password, verify_password
+from application.services.dm.events import Event
+from application.services.dm.users import to_user, to_user_details
 
 TOKEN_TYPE_ACTIVATION = 0
 TOKEN_TYPE_PASSWORD_CHANGE = 1
@@ -44,6 +46,10 @@ ACCESS_POLICY_FULL_BAN = 1 << 2  # dm's AccessPolicy.FullBan: the flags are 1<<0
 def _is_valid_email(value: str) -> bool:
     # As permissive as dm's FluentValidation `.EmailAddress()`, not RFC 5322
     return "@" in value and "." in value.split("@")[-1] and not value.startswith("@")
+
+
+def _envelope(user: OrmUser) -> UserEnvelope:
+    return UserEnvelope(resource=to_user(user))
 
 
 def _crop_middle(part: str) -> str:
@@ -72,30 +78,31 @@ class AccountService(Client):
         errors: dict[str, list[str]] = {}
 
         if not registration.login:
-            errors["login"] = [_EMPTY]
+            errors["Login"] = [_EMPTY]
         elif len(registration.login) < 2:
-            errors["login"] = [_SHORT]
+            errors["Login"] = [_SHORT]
         elif len(registration.login) > 60:
-            errors["login"] = [_LONG]
+            errors["Login"] = [_LONG]
         elif await self._account_repository.login_taken(registration.login):
-            errors["login"] = [_TAKEN]
+            errors["Login"] = [_TAKEN]
 
         if not registration.email:
-            errors.setdefault("email", []).append(_EMPTY)
+            errors.setdefault("Email", []).append(_EMPTY)
         elif len(registration.email) > 100:
-            errors.setdefault("email", []).append(_LONG)
+            errors.setdefault("Email", []).append(_LONG)
         elif not _is_valid_email(registration.email):
-            errors.setdefault("email", []).append(_INVALID)
+            errors.setdefault("Email", []).append(_INVALID)
         elif await self._account_repository.email_taken(registration.email):
-            errors.setdefault("email", []).append(_TAKEN)
+            errors.setdefault("Email", []).append(_TAKEN)
 
         if not registration.password:
-            errors.setdefault("password", []).append(_EMPTY)
+            errors.setdefault("Password", []).append(_EMPTY)
         elif len(registration.password) < 6:
-            errors.setdefault("password", []).append(_SHORT)
+            errors.setdefault("Password", []).append(_SHORT)
 
         if errors:
             raise ValidationFailedError(errors)
+        assert registration.login and registration.email and registration.password
 
         user = await self._account_repository.create_user(
             login=registration.login,
@@ -112,6 +119,7 @@ class AccountService(Client):
             "",
             mail.build_activation_email(registration.login, registration.email, str(token.TokenId)),
         )
+        await self._rabbit_client.publish_event(Event.NEW_USER.routing_key, Event.NEW_USER.type, str(user.UserId))
 
     async def activate(self, token: str) -> UserEnvelope:
         try:
@@ -129,17 +137,13 @@ class AccountService(Client):
 
         await self._account_repository.mark_activated(found.UserId)  # type: ignore[arg-type]
         await self._account_repository.mark_token_removed(found.TokenId)  # type: ignore[arg-type]
+        await self._rabbit_client.publish_event(
+            Event.ACTIVATED_USER.routing_key, Event.ACTIVATED_USER.type, str(found.UserId)
+        )
 
         user = await self._account_repository.get_by_id(found.UserId)  # type: ignore[arg-type]
         assert user is not None
-        return UserEnvelope(
-            resource=User(
-                user_id=str(user.UserId),
-                login=user.Login,  # type: ignore[arg-type]
-                email=user.Email,  # type: ignore[arg-type]
-                activated=user.Activated,  # type: ignore[arg-type]
-            )
-        )
+        return _envelope(user)
 
     async def login_credentials_check(self, login: str, password: str) -> OrmUser:
         """Check in dm's order: not found -> inactive -> removed -> banned -> wrong password."""
@@ -163,7 +167,7 @@ class AccountService(Client):
         return user
 
     async def login(self, credentials: LoginCredentials) -> tuple[UserEnvelope, str]:
-        user = await self.login_credentials_check(credentials.login, credentials.password)
+        user = await self.login_credentials_check(credentials.login or "", credentials.password or "")
 
         session_id = str(uuid.uuid4())
         lifetime = PERSISTENT_SESSION_LIFETIME if credentials.remember_me else NON_PERSISTENT_SESSION_LIFETIME
@@ -173,14 +177,7 @@ class AccountService(Client):
         )
 
         token = encode_auth_token(str(user.UserId), session_id)
-        envelope = UserEnvelope(
-            resource=User(
-                user_id=str(user.UserId),
-                login=user.Login,  # type: ignore[arg-type]
-                email=user.Email,  # type: ignore[arg-type]
-                activated=user.Activated,  # type: ignore[arg-type]
-            )
-        )
+        envelope = _envelope(user)
         return envelope, token
 
     async def _require_session(self, auth_token: str) -> tuple[str, str]:
@@ -217,29 +214,32 @@ class AccountService(Client):
         user_id, session_id = await self._require_session(auth_token)
         await self._session_repository.remove_sessions_except(user_id, session_id)
 
-    async def get_current(self, auth_token: str) -> UserEnvelope:
-        user_id, _ = await self._require_session(auth_token)
-        user = await self._account_repository.get_by_id(uuid.UUID(user_id))
-        assert user is not None
-        return UserEnvelope(
-            resource=User(
-                user_id=str(user.UserId),
-                login=user.Login,  # type: ignore[arg-type]
-                email=user.Email,  # type: ignore[arg-type]
-                activated=user.Activated,  # type: ignore[arg-type]
-            )
-        )
+    async def get_current(self, auth_token: str) -> UserDetailsEnvelope:
+        user = await self.authenticate(auth_token)
+        if user is None:
+            raise UnauthenticatedError()
+        return UserDetailsEnvelope(resource=to_user_details(user))
+
+    async def authenticate(self, auth_token: str | None) -> OrmUser | None:
+        """The user of a valid session, or None: dm treats a bad token as a guest."""
+        if not auth_token:
+            return None
+        try:
+            user_id, _ = await self._require_session(auth_token)
+        except UnauthenticatedError:
+            return None
+        return await self._account_repository.get_by_id(uuid.UUID(user_id))
 
     async def reset_password(self, request: ResetPasswordRequest) -> UserEnvelope:
         if not request.login:
-            raise ValidationFailedError({"login": ["Empty"]})
+            raise ValidationFailedError({"Login": ["Empty"]})
         user = await self._account_repository.get_by_login(request.login)
         if user is None:
-            raise ValidationFailedError({"login": ["Invalid"]})
+            raise ValidationFailedError({"Login": ["Invalid"]})
         if not request.email:
-            raise ValidationFailedError({"email": ["Empty"]})
+            raise ValidationFailedError({"Email": ["Empty"]})
         if request.email.lower() != user.Email.lower():  # type: ignore[union-attr]
-            raise ValidationFailedError({"email": ["Invalid"]})
+            raise ValidationFailedError({"Email": ["Invalid"]})
 
         token = await self._account_repository.create_token(user.UserId, token_type=TOKEN_TYPE_PASSWORD_CHANGE)  # type: ignore[arg-type]
         await self._rabbit_client.publish(
@@ -247,26 +247,18 @@ class AccountService(Client):
             "",
             mail.build_reset_email(user.Login, user.Email, str(token.TokenId)),  # type: ignore[arg-type]
         )
-        return UserEnvelope(
-            resource=User(
-                user_id=str(user.UserId),
-                login=user.Login,  # type: ignore[arg-type]
-                email=user.Email,  # type: ignore[arg-type]
-                activated=user.Activated,  # type: ignore[arg-type]
-            ),
-            metadata={"email": _obfuscate_email(user.Email)},  # type: ignore[arg-type]
-        )
+        return UserEnvelope(resource=to_user(user), metadata={"email": _obfuscate_email(user.Email)})  # type: ignore[arg-type]
 
     async def change_password_by_token(self, request: ChangePasswordRequest) -> UserEnvelope:
         # Unlike the authenticated change, a reset by token keeps the user's sessions, as in dm
         if not request.token:
-            raise ValidationFailedError({"token": ["Empty"]})
+            raise ValidationFailedError({"Token": ["Empty"]})
         try:
             token_uuid = uuid.UUID(request.token)
         except ValueError:
-            raise ValidationFailedError({"token": ["Invalid"]}) from None
+            raise ValidationFailedError({"Token": ["Invalid"]}) from None
         if not request.new_password or len(request.new_password) < 6:
-            raise ValidationFailedError({"new_password": ["Empty" if not request.new_password else "Short"]})
+            raise ValidationFailedError({"NewPassword": ["Empty" if not request.new_password else "Short"]})
 
         found = await self._account_repository.find_valid_token(
             token_uuid,
@@ -274,61 +266,47 @@ class AccountService(Client):
             created_since=datetime.now(timezone.utc) - timedelta(days=1),
         )
         if found is None:
-            raise ValidationFailedError({"token": ["Invalid"]})
+            raise ValidationFailedError({"Token": ["Invalid"]})
 
         await self._account_repository.set_password(found.UserId, hash_password(request.new_password))  # type: ignore[arg-type]
         await self._account_repository.mark_token_removed(found.TokenId)  # type: ignore[arg-type]
 
         user = await self._account_repository.get_by_id(found.UserId)  # type: ignore[arg-type]
         assert user is not None
-        return UserEnvelope(
-            resource=User(
-                user_id=str(user.UserId),
-                login=user.Login,  # type: ignore[arg-type]
-                email=user.Email,  # type: ignore[arg-type]
-                activated=user.Activated,  # type: ignore[arg-type]
-            )
-        )
+        return _envelope(user)
 
     async def change_password_authenticated(self, auth_token: str, request: ChangePasswordRequest) -> UserEnvelope:
         # `request.login` is ignored: the user comes from the session
         if not request.old_password:
-            raise ValidationFailedError({"old_password": ["Empty"]})
+            raise ValidationFailedError({"OldPassword": ["Empty"]})
         if not request.new_password or len(request.new_password) < 6:
-            raise ValidationFailedError({"new_password": ["Empty" if not request.new_password else "Short"]})
+            raise ValidationFailedError({"NewPassword": ["Empty" if not request.new_password else "Short"]})
 
         user_id, session_id = await self._require_session(auth_token)
         user = await self._account_repository.get_by_id(uuid.UUID(user_id))
         assert user is not None
         if not verify_password(request.old_password, user.PasswordHash):  # type: ignore[arg-type]
-            raise ValidationFailedError({"old_password": ["Invalid"]})
+            raise ValidationFailedError({"OldPassword": ["Invalid"]})
 
         await self._account_repository.set_password(user.UserId, hash_password(request.new_password))  # type: ignore[arg-type]
         # dm logs the user out everywhere but the current session
         await self._session_repository.remove_sessions_except(user_id, session_id)
-        return UserEnvelope(
-            resource=User(
-                user_id=str(user.UserId),
-                login=str(user.Login),  # type: ignore[arg-type]
-                email=str(user.Email),  # type: ignore[arg-type]
-                activated=bool(user.Activated),  # type: ignore[arg-type]
-            )
-        )
+        return _envelope(user)
 
-    async def change_email(self, login: str, password: str, new_email: str) -> UserEnvelope:
+    async def change_email(self, login: str | None, password: str | None, new_email: str | None) -> UserEnvelope:
         if not login:
-            raise ValidationFailedError({"login": ["Empty"]})
+            raise ValidationFailedError({"Login": ["Empty"]})
         user = await self._account_repository.get_by_login(login)
         if user is None:
-            raise ValidationFailedError({"login": ["Invalid"]})
+            raise ValidationFailedError({"Login": ["Invalid"]})
         if not password:
-            raise ValidationFailedError({"password": ["Empty"]})
+            raise ValidationFailedError({"Password": ["Empty"]})
         if not verify_password(password, user.PasswordHash):  # type: ignore[arg-type]
-            raise ValidationFailedError({"password": ["Invalid"]})
+            raise ValidationFailedError({"Password": ["Invalid"]})
         if not new_email:
-            raise ValidationFailedError({"email": ["Empty"]})
+            raise ValidationFailedError({"Email": ["Empty"]})
         if not _is_valid_email(new_email):
-            raise ValidationFailedError({"email": ["Invalid"]})
+            raise ValidationFailedError({"Email": ["Invalid"]})
 
         await self._account_repository.set_email_and_deactivate(user.UserId, new_email)  # type: ignore[arg-type]
         token = await self._account_repository.create_token(user.UserId, token_type=TOKEN_TYPE_ACTIVATION)  # type: ignore[arg-type]
@@ -340,11 +318,4 @@ class AccountService(Client):
 
         refreshed = await self._account_repository.get_by_id(user.UserId)  # type: ignore[arg-type]
         assert refreshed is not None
-        return UserEnvelope(
-            resource=User(
-                user_id=str(refreshed.UserId),
-                login=refreshed.Login,  # type: ignore[arg-type]
-                email=refreshed.Email,  # type: ignore[arg-type]
-                activated=refreshed.Activated,  # type: ignore[arg-type]
-            )
-        )
+        return _envelope(refreshed)

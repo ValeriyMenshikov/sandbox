@@ -13,9 +13,11 @@ from application.services.account.exceptions import (
     ValidationFailedError,
     WrongCredentialsError,
 )
-from application.services.account.schema import User, UserEnvelope
+from application.services.account.schema import UserEnvelope
 from application.services.account.service import AccountService
+from application.services.dm.users import to_user
 from tests.unit.di_app import serve
+from tests.unit.orm_users import orm_user
 
 
 @pytest.fixture
@@ -46,13 +48,14 @@ def test_register_validation_failure_returns_400_validation_problem_details(
     fake_account: tuple[TestClient, AsyncMock],
 ) -> None:
     client, service = fake_account
-    service.register.side_effect = ValidationFailedError({"login": ["Taken"]})
+    service.register.side_effect = ValidationFailedError({"Login": ["Taken"]})
 
     response = client.post("/v1/account", json={"login": "taken", "email": "a@b.invalid", "password": "longenough"})
 
     assert response.status_code == 400
     body = response.json()
-    assert body["errors"] == {"login": ["Taken"]}
+    assert body["title"] == "Validation failed"
+    assert body["errors"] == {"Login": ["Taken"]}
 
 
 def test_activate_invalid_token_returns_410(fake_account: tuple[TestClient, AsyncMock]) -> None:
@@ -62,7 +65,7 @@ def test_activate_invalid_token_returns_410(fake_account: tuple[TestClient, Asyn
     response = client.put("/v1/account/00000000-0000-0000-0000-000000000000")
 
     assert response.status_code == 410
-    assert "Activation token is invalid" in response.json()["detail"]
+    assert "Activation token is invalid" in response.json()["title"]
 
 
 def test_login_wrong_password_returns_400_keyed_under_login_field(fake_account: tuple[TestClient, AsyncMock]) -> None:
@@ -88,16 +91,16 @@ def test_login_inactive_user_returns_403(fake_account: tuple[TestClient, AsyncMo
 
 
 def test_login_success_sets_x_dm_auth_token_header(fake_account: tuple[TestClient, AsyncMock]) -> None:
-    # camelCase on the wire both ways: `rememberMe` in, `userId` out
+    # camelCase on the wire both ways: `rememberMe` in, `smallPictureUrl`-style keys out
     client, service = fake_account
-    envelope = UserEnvelope(resource=User(user_id="u1", login="alice", email="a@b.invalid", activated=True))
+    envelope = UserEnvelope(resource=to_user(orm_user(Login="alice")))
     service.login.return_value = (envelope, "the-real-token")
 
     response = client.post("/v1/account/login", json={"login": "alice", "password": "correct", "rememberMe": True})
 
     assert response.status_code == 200
     assert response.headers["X-Dm-Auth-Token"] == "the-real-token"
-    assert response.json()["resource"]["userId"] == "u1"
+    assert response.json()["resource"]["login"] == "alice"
 
 
 def test_logout_without_valid_session_returns_401(fake_account: tuple[TestClient, AsyncMock]) -> None:

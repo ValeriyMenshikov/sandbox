@@ -1,154 +1,99 @@
 from typing import Annotated, Optional
 
-from fastapi import Header, Response, status
+from fastapi import FastAPI, Header, Response, status
 from fastapi.responses import JSONResponse
 from nuke_di.fastapi import ClientRouter
 
-from application.services.account.exceptions import (
-    ActivationTokenInvalidError,
-    ForbiddenError,
-    UnauthenticatedError,
-    ValidationFailedError,
-    WrongCredentialsError,
-)
+from application.services.account.exceptions import UnauthenticatedError, ValidationFailedError
 from application.services.account.schema import (
     ChangeEmailRequest,
     ChangePasswordRequest,
     LoginCredentials,
     Registration,
     ResetPasswordRequest,
+    UserDetailsEnvelope,
     UserEnvelope,
 )
 from application.services.account.service import AccountService
+from application.services.dm import problems
+from application.services.dm.models import dm_json
 
 AUTH_TOKEN_HEADER = "X-Dm-Auth-Token"
+AuthToken = Annotated[Optional[str], Header(alias=AUTH_TOKEN_HEADER)]
 
+# dm's AccountController and LoginController: served on the dm surface (:5051) and as `accountV1` (:8085)
 dm_router = ClientRouter()
 
 
-def _validation_problem(errors: dict[str, list[str]]) -> JSONResponse:
-    return JSONResponse(
-        status_code=400,
-        content={
-            "type": "https://tools.ietf.org/html/rfc7231#section-6.5.1",
-            "title": "One or more validation errors occurred.",
-            "status": 400,
-            "errors": errors,
-        },
-    )
-
-
-def _problem(status_code: int, detail: str) -> JSONResponse:
-    return JSONResponse(
-        status_code=status_code,
-        content={"type": "about:blank", "title": detail, "status": status_code, "detail": detail},
-    )
-
-
 @dm_router.post("/v1/account", status_code=status.HTTP_201_CREATED, tags=["Account"])
-async def register(registration: Registration, account_service: AccountService, response: Response) -> Response:
-    try:
-        await account_service.register(registration)
-    except ValidationFailedError as exc:
-        return _validation_problem(exc.errors)
-    response.headers["Location"] = f"/v1/users/{registration.login}"
-    # A returned Response is sent as is: FastAPI applies neither `Location` set above nor the route's 201
-    response.status_code = status.HTTP_201_CREATED
-    return response
+async def register(registration: Registration, account_service: AccountService) -> Response:
+    await account_service.register(registration)
+    return Response(status_code=status.HTTP_201_CREATED, headers={"Location": f"/v1/users/{registration.login}"})
 
 
-@dm_router.get("/v1/account", response_model=UserEnvelope, tags=["Account"])
-async def get_current(
-    account_service: AccountService, x_dm_auth_token: Annotated[Optional[str], Header()] = None
-) -> UserEnvelope | JSONResponse:
+@dm_router.get("/v1/account", response_model=UserDetailsEnvelope, tags=["Account"])
+async def get_current(account_service: AccountService, x_dm_auth_token: AuthToken = None) -> JSONResponse:
     if x_dm_auth_token is None:
-        return _problem(401, "User must be authenticated")
-    try:
-        return await account_service.get_current(x_dm_auth_token)
-    except UnauthenticatedError:
-        return _problem(401, "User must be authenticated")
+        raise UnauthenticatedError()
+    return dm_json(await account_service.get_current(x_dm_auth_token))
 
 
 @dm_router.post("/v1/account/password", response_model=UserEnvelope, tags=["Account"])
-async def reset_password(request: ResetPasswordRequest, account_service: AccountService) -> UserEnvelope | JSONResponse:
-    try:
-        return await account_service.reset_password(request)
-    except ValidationFailedError as exc:
-        return _validation_problem(exc.errors)
+async def reset_password(request: ResetPasswordRequest, account_service: AccountService) -> JSONResponse:
+    return dm_json(await account_service.reset_password(request))
 
 
 @dm_router.put("/v1/account/password", response_model=UserEnvelope, tags=["Account"])
 async def change_password(
-    request: ChangePasswordRequest,
-    account_service: AccountService,
-    x_dm_auth_token: Annotated[Optional[str], Header()] = None,
-) -> UserEnvelope | JSONResponse:
+    request: ChangePasswordRequest, account_service: AccountService, x_dm_auth_token: AuthToken = None
+) -> JSONResponse:
+    if request.token:
+        return dm_json(await account_service.change_password_by_token(request))
+    if x_dm_auth_token is None:
+        raise ValidationFailedError({"OldPassword": ["Invalid"]})
     try:
-        if request.token:
-            return await account_service.change_password_by_token(request)
-        if x_dm_auth_token is None:
-            raise ValidationFailedError({"old_password": ["Invalid"]})
-        return await account_service.change_password_authenticated(x_dm_auth_token, request)
-    except ValidationFailedError as exc:
-        return _validation_problem(exc.errors)
+        return dm_json(await account_service.change_password_authenticated(x_dm_auth_token, request))
     except UnauthenticatedError:
-        return _validation_problem({"old_password": ["Invalid"]})
+        raise ValidationFailedError({"OldPassword": ["Invalid"]}) from None
 
 
 @dm_router.put("/v1/account/email", response_model=UserEnvelope, tags=["Account"])
-async def change_email(request: ChangeEmailRequest, account_service: AccountService) -> UserEnvelope | JSONResponse:
-    try:
-        return await account_service.change_email(request.login, request.password, request.email)
-    except ValidationFailedError as exc:
-        return _validation_problem(exc.errors)
+async def change_email(request: ChangeEmailRequest, account_service: AccountService) -> JSONResponse:
+    return dm_json(await account_service.change_email(request.login, request.password, request.email))
 
 
 # After `PUT .../password` and `.../email`: Starlette matches routes in registration order, so `{token}` first
 # would swallow them
 @dm_router.put("/v1/account/{token}", response_model=UserEnvelope, tags=["Account"])
-async def activate(token: str, account_service: AccountService) -> UserEnvelope | JSONResponse:
-    try:
-        envelope = await account_service.activate(token)
-    except ActivationTokenInvalidError:
-        return _problem(410, "Activation token is invalid! Address the technical support for further assistance")
-    return envelope
+async def activate(token: str, account_service: AccountService) -> JSONResponse:
+    return dm_json(await account_service.activate(token))
 
 
 @dm_router.post("/v1/account/login", response_model=UserEnvelope, tags=["Login"])
-async def login(
-    credentials: LoginCredentials, account_service: AccountService, response: Response
-) -> UserEnvelope | JSONResponse:
-    try:
-        envelope, token = await account_service.login(credentials)
-    except WrongCredentialsError as exc:
-        return _validation_problem({exc.field: [exc.message]})
-    except ForbiddenError as exc:
-        return _problem(403, exc.detail)
-    response.headers[AUTH_TOKEN_HEADER] = token
-    return envelope
+async def login(credentials: LoginCredentials, account_service: AccountService) -> JSONResponse:
+    envelope, token = await account_service.login(credentials)
+    return dm_json(envelope, headers={AUTH_TOKEN_HEADER: token})
 
 
 @dm_router.delete("/v1/account/login", status_code=204, tags=["Login"])
-async def logout(
-    account_service: AccountService, x_dm_auth_token: Annotated[Optional[str], Header()] = None
-) -> Response:
+async def logout(account_service: AccountService, x_dm_auth_token: AuthToken = None) -> Response:
     if x_dm_auth_token is None:
-        return _problem(401, "User must be authenticated")
-    try:
-        await account_service.logout(x_dm_auth_token)
-    except UnauthenticatedError:
-        return _problem(401, "User must be authenticated")
+        raise UnauthenticatedError()
+    await account_service.logout(x_dm_auth_token)
     return Response(status_code=204)
 
 
 @dm_router.delete("/v1/account/login/all", status_code=204, tags=["Login"])
-async def logout_all(
-    account_service: AccountService, x_dm_auth_token: Annotated[Optional[str], Header()] = None
-) -> Response:
+async def logout_all(account_service: AccountService, x_dm_auth_token: AuthToken = None) -> Response:
     if x_dm_auth_token is None:
-        return _problem(401, "User must be authenticated")
-    try:
-        await account_service.logout_all(x_dm_auth_token)
-    except UnauthenticatedError:
-        return _problem(401, "User must be authenticated")
+        raise UnauthenticatedError()
+    await account_service.logout_all(x_dm_auth_token)
     return Response(status_code=204)
+
+
+def create_app() -> FastAPI:
+    """`accountV1` on the sandbox surface: the same routes as the dm surface."""
+    app = FastAPI(title="Account API v1 (dm)")
+    problems.install(app)
+    app.include_router(dm_router)
+    return app

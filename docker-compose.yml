@@ -45,7 +45,7 @@ services:
   migration:
     container_name: 'sandbox-migration'
     build: .
-    command: ["sh", "-c", "python migrations/ch/01_create_tables.py && python migrations/pg/01_create_account_tables.py"]
+    command: ["sh", "-c", "python migrations/ch/01_create_tables.py && python migrations/pg/01_create_tables.py"]
     environment:
       - PYTHONPATH=/app
       - CH_HOST=clickhouse

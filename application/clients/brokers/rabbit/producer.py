@@ -10,10 +10,11 @@ from application.settings import Settings
 MAIL_EXCHANGE = "dm.mail.sending"
 MAIL_QUEUE = "dm.mail.sender"
 MAIL_DEAD_LETTER_EXCHANGE = "dm.mail.unsent"
+EVENTS_EXCHANGE = "dm.events"
 
 
 class RabbitClient(Client):
-    """`connect()` declares the mail topology durable: its queues exist before the first message."""
+    """`connect()` declares the mail topology and `dm.events` durable: they exist before the first message."""
 
     def __init__(self) -> None:
         self.connection: Optional[aio_pika.abc.AbstractRobustConnection] = None
@@ -34,12 +35,17 @@ class RabbitClient(Client):
             arguments={"x-dead-letter-exchange": dead_letter_exchange.name},
         )
         await mail_queue.bind(mail_exchange, routing_key="#")
+        await self.channel.declare_exchange(EVENTS_EXCHANGE, ExchangeType.TOPIC, durable=True)
 
     async def disconnect(self) -> None:
         if self.connection is not None:
             await self.connection.close()
         self.connection = None
         self.channel = None
+
+    async def publish_event(self, routing_key: str, event_type: int, entity_id: str) -> None:
+        """Dm's InvokedEvent on `dm.events`, e.g. `forum.topic.created`."""
+        await self.publish(EVENTS_EXCHANGE, routing_key, {"type": event_type, "entityId": entity_id})
 
     async def publish(self, exchange_name: str, routing_key: str, body: dict) -> None:
         assert self.channel is not None, "RabbitClient is not connected; DI.connect() must run first"

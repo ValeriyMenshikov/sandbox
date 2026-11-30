@@ -8,6 +8,7 @@ import pytest
 from application.services.account.exceptions import ValidationFailedError
 from application.services.account.schema import ChangePasswordRequest, ResetPasswordRequest
 from application.services.account.service import AccountService
+from tests.unit.orm_users import orm_user
 
 
 def _service(account_repository: AsyncMock | None = None) -> AccountService:
@@ -26,12 +27,12 @@ def test_reset_password_with_unknown_login_fails_invalid() -> None:
     with pytest.raises(ValidationFailedError) as excinfo:
         asyncio.run(service.reset_password(ResetPasswordRequest(login="nouser", email="a@b.invalid")))
 
-    assert excinfo.value.errors == {"login": ["Invalid"]}
+    assert excinfo.value.errors == {"Login": ["Invalid"]}
 
 
 def test_reset_password_with_mismatched_email_fails_invalid_on_email_field() -> None:
     repo = AsyncMock()
-    user = AsyncMock()
+    user = orm_user()
     user.Email = "real@example.invalid"
     repo.get_by_login.return_value = user
     service = _service(repo)
@@ -39,13 +40,13 @@ def test_reset_password_with_mismatched_email_fails_invalid_on_email_field() -> 
     with pytest.raises(ValidationFailedError) as excinfo:
         asyncio.run(service.reset_password(ResetPasswordRequest(login="realuser", email="wrong@example.invalid")))
 
-    assert excinfo.value.errors == {"email": ["Invalid"]}
+    assert excinfo.value.errors == {"Email": ["Invalid"]}
 
 
 def test_reset_password_success_returns_obfuscated_email_in_metadata() -> None:
     # dm's `Obfuscate()` crops the domain too
     repo = AsyncMock()
-    user = AsyncMock()
+    user = orm_user()
     user.UserId = uuid.uuid4()
     user.Login = "realuser"
     user.Email = "realuser@example.invalid"
@@ -68,7 +69,7 @@ def test_change_password_ignores_login_field_entirely() -> None:
     user_id = str(uuid.uuid4())
     session_id = str(uuid.uuid4())
     repo = AsyncMock()
-    user = AsyncMock()
+    user = orm_user()
     user.PasswordHash = "irrelevant-for-this-test"
     repo.get_by_id.return_value = user
     sessions = AsyncMock()
@@ -105,7 +106,7 @@ def test_change_password_token_flow_requires_a_live_password_reset_token() -> No
             )
         )
 
-    assert excinfo.value.errors == {"token": ["Invalid"]}
+    assert excinfo.value.errors == {"Token": ["Invalid"]}
 
 
 def test_change_password_by_token_does_not_touch_sessions() -> None:
@@ -115,7 +116,7 @@ def test_change_password_by_token_does_not_touch_sessions() -> None:
     token.UserId = uuid.uuid4()
     token.TokenId = uuid.uuid4()
     repo.find_valid_token.return_value = token
-    user = AsyncMock()
+    user = orm_user()
     user.UserId = token.UserId
     user.Login = "alice"
     user.Email = "alice@example.invalid"
@@ -141,12 +142,12 @@ def test_change_email_with_unknown_login_fails_invalid() -> None:
     with pytest.raises(ValidationFailedError) as excinfo:
         asyncio.run(service.change_email(login="nouser", password="whatever", new_email="a@b.invalid"))
 
-    assert excinfo.value.errors == {"login": ["Invalid"]}
+    assert excinfo.value.errors == {"Login": ["Invalid"]}
 
 
 def test_change_email_with_wrong_password_fails_invalid_on_password_field() -> None:
     repo = AsyncMock()
-    user = AsyncMock()
+    user = orm_user()
     user.PasswordHash = "irrelevant-for-this-test"
     repo.get_by_login.return_value = user
     service = _service(repo)
@@ -155,12 +156,12 @@ def test_change_email_with_wrong_password_fails_invalid_on_password_field() -> N
         with pytest.raises(ValidationFailedError) as excinfo:
             asyncio.run(service.change_email(login="realuser", password="wrongpass", new_email="a@b.invalid"))
 
-    assert excinfo.value.errors == {"password": ["Invalid"]}
+    assert excinfo.value.errors == {"Password": ["Invalid"]}
 
 
 def test_change_email_with_invalid_new_email_format_fails_invalid() -> None:
     repo = AsyncMock()
-    user = AsyncMock()
+    user = orm_user()
     user.PasswordHash = "irrelevant-for-this-test"
     repo.get_by_login.return_value = user
     service = _service(repo)
@@ -169,12 +170,12 @@ def test_change_email_with_invalid_new_email_format_fails_invalid() -> None:
         with pytest.raises(ValidationFailedError) as excinfo:
             asyncio.run(service.change_email(login="realuser", password="correct", new_email="not-an-email"))
 
-    assert excinfo.value.errors == {"email": ["Invalid"]}
+    assert excinfo.value.errors == {"Email": ["Invalid"]}
 
 
 def test_change_email_success_deactivates_and_publishes_activation_email() -> None:
     repo = AsyncMock()
-    user = AsyncMock()
+    user = orm_user()
     user.UserId = uuid.uuid4()
     user.Login = "alice"
     user.PasswordHash = "irrelevant-for-this-test"
@@ -182,7 +183,7 @@ def test_change_email_success_deactivates_and_publishes_activation_email() -> No
     token = AsyncMock()
     token.TokenId = uuid.uuid4()
     repo.create_token.return_value = token
-    refreshed = AsyncMock()
+    refreshed = orm_user()
     refreshed.UserId = user.UserId
     refreshed.Login = "alice"
     refreshed.Email = "new@example.invalid"
@@ -200,4 +201,4 @@ def test_change_email_success_deactivates_and_publishes_activation_email() -> No
     exchange_name, routing_key, body = rabbit.publish.call_args.args
     assert exchange_name == "dm.mail.sending"
     assert f"activate/{token.TokenId}" in body["body"]
-    assert envelope.resource.activated is False
+    assert envelope.resource.login == "alice"

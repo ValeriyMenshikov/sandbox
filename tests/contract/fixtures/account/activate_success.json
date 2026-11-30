@@ -1,13 +1,18 @@
 {
-  "_label": "dm PUT /v1/account/{token} success response, derived from C# source, not a live capture",
+  "_label": "Envelope<User>: nulls omitted, no registration date. dm ProblemDetails (ErrorHandlingMiddleware + ASP.NET Core 6 ProblemDetailsFactory); traceId is normalized",
   "status_code": 200,
   "body": {
     "resource": {
-      "userId": "11111111-1111-1111-1111-111111111111",
       "login": "alice",
-      "email": "alice@example.invalid",
-      "activated": true
-    },
-    "metadata": null
+      "roles": [
+        "Guest",
+        "Player"
+      ],
+      "rating": {
+        "enabled": true,
+        "quality": 0,
+        "quantity": 0
+      }
+    }
   }
 }

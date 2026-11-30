@@ -7,6 +7,7 @@ from application.services.account.exceptions import ValidationFailedError
 from application.services.account.repository.account_repository import AccountRepository
 from application.services.account.schema import Registration
 from application.services.account.service import AccountService
+from tests.unit.orm_users import orm_user
 
 
 def _service(account_repository: AsyncMock, rabbit_client: AsyncMock) -> AccountService:
@@ -23,7 +24,7 @@ def test_register_rejects_too_short_login() -> None:
     with pytest.raises(ValidationFailedError) as excinfo:
         asyncio.run(service.register(Registration(login="a", email="a@b.invalid", password="longenough")))
 
-    assert excinfo.value.errors == {"login": ["Short"]}
+    assert excinfo.value.errors == {"Login": ["Short"]}
 
 
 def test_register_rejects_too_short_password() -> None:
@@ -35,7 +36,7 @@ def test_register_rejects_too_short_password() -> None:
     with pytest.raises(ValidationFailedError) as excinfo:
         asyncio.run(service.register(Registration(login="validlogin", email="a@b.invalid", password="short")))
 
-    assert excinfo.value.errors == {"password": ["Short"]}
+    assert excinfo.value.errors == {"Password": ["Short"]}
 
 
 def test_register_rejects_taken_login() -> None:
@@ -47,7 +48,7 @@ def test_register_rejects_taken_login() -> None:
     with pytest.raises(ValidationFailedError) as excinfo:
         asyncio.run(service.register(Registration(login="takenlogin", email="a@b.invalid", password="longenough")))
 
-    assert excinfo.value.errors == {"login": ["Taken"]}
+    assert excinfo.value.errors == {"Login": ["Taken"]}
 
 
 def test_register_rejects_invalid_email_format() -> None:
@@ -58,7 +59,7 @@ def test_register_rejects_invalid_email_format() -> None:
     with pytest.raises(ValidationFailedError) as excinfo:
         asyncio.run(service.register(Registration(login="validlogin", email="not-an-email", password="longenough")))
 
-    assert excinfo.value.errors == {"email": ["Invalid"]}
+    assert excinfo.value.errors == {"Email": ["Invalid"]}
 
 
 def test_register_success_creates_user_and_publishes_mail() -> None:
@@ -66,7 +67,7 @@ def test_register_success_creates_user_and_publishes_mail() -> None:
     repo = AsyncMock(spec=AccountRepository)
     repo.login_taken.return_value = False
     repo.email_taken.return_value = False
-    created_user = AsyncMock()
+    created_user = orm_user()
     created_user.UserId = "11111111-1111-1111-1111-111111111111"
     repo.create_user.return_value = created_user
     token = AsyncMock()

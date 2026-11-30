@@ -1,4 +1,4 @@
-"""Needs a live Postgres with the account tables (`migrations/pg/01_create_account_tables.py`)."""
+"""Needs a live Postgres with the account tables (`migrations/pg/01_create_tables.py`)."""
 
 import asyncio
 import uuid

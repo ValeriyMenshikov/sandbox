@@ -2,6 +2,7 @@ from fastapi import APIRouter, FastAPI
 from nuke_di.fastapi import setup
 
 from application.dependency.fastapi_di import mount
+from application.services.dm import problems
 
 
 def serve(target: FastAPI | APIRouter, path: str = "") -> FastAPI:
@@ -11,6 +12,7 @@ def serve(target: FastAPI | APIRouter, path: str = "") -> FastAPI:
     """
     root = FastAPI()
     setup(root)
+    problems.install(root)
     if isinstance(target, FastAPI):
         mount(root, path, target)
     else:

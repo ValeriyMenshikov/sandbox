@@ -1,55 +1,43 @@
+from typing import Optional
+
 from pydantic import BaseModel, ConfigDict, Field
+
+from application.services.dm.models import Envelope
+from application.services.dm.users import User, UserDetails
+
+UserEnvelope = Envelope[User]
+UserDetailsEnvelope = Envelope[UserDetails]
+
+# Request bodies take nulls like dm's DTOs: a missing field is reported by validation as "Empty"
 
 
 class Registration(BaseModel):
-    login: str
-    email: str
-    password: str
-
-
-class User(BaseModel):
-    # Not `alias=`: mypy would then accept only `User(userId=...)`
-    model_config = ConfigDict(populate_by_name=True)
-    user_id: str = Field(validation_alias="userId", serialization_alias="userId")
-    login: str
-    email: str
-    activated: bool
-
-
-class UserEnvelope(BaseModel):
-    resource: User
-    metadata: dict | None = None
+    login: Optional[str] = None
+    email: Optional[str] = None
+    password: Optional[str] = None
 
 
 class LoginCredentials(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
-    login: str
-    password: str
+    login: Optional[str] = None
+    password: Optional[str] = None
     remember_me: bool = Field(False, validation_alias="rememberMe", serialization_alias="rememberMe")
 
 
-class UserDetails(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-    user_id: str = Field(validation_alias="userId", serialization_alias="userId")
-    login: str
-    email: str
-    activated: bool
-
-
 class ResetPasswordRequest(BaseModel):
-    login: str
-    email: str
+    login: Optional[str] = None
+    email: Optional[str] = None
 
 
 class ChangePasswordRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
-    login: str
-    token: str | None = None
-    old_password: str | None = Field(default=None, validation_alias="oldPassword", serialization_alias="oldPassword")
-    new_password: str = Field(validation_alias="newPassword", serialization_alias="newPassword")
+    login: Optional[str] = None
+    token: Optional[str] = None
+    old_password: Optional[str] = Field(default=None, validation_alias="oldPassword", serialization_alias="oldPassword")
+    new_password: Optional[str] = Field(default=None, validation_alias="newPassword", serialization_alias="newPassword")
 
 
 class ChangeEmailRequest(BaseModel):
-    login: str
-    password: str
-    email: str
+    login: Optional[str] = None
+    password: Optional[str] = None
+    email: Optional[str] = None

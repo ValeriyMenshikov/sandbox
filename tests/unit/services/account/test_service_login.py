@@ -6,6 +6,7 @@ import pytest
 
 from application.services.account.exceptions import ForbiddenError, UnauthenticatedError, WrongCredentialsError
 from application.services.account.service import AccountService
+from tests.unit.orm_users import orm_user
 
 
 def _service(
@@ -31,7 +32,7 @@ def test_login_with_unknown_login_raises_wrong_credentials_keyed_under_login() -
 
 def test_login_with_wrong_password_also_keys_error_under_login() -> None:
     repo = AsyncMock()
-    user = AsyncMock()
+    user = orm_user()
     user.PasswordHash = "$2b$fakevalidbcrypthashshapexxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
     user.Activated = True
     user.IsRemoved = False
@@ -48,7 +49,7 @@ def test_login_with_wrong_password_also_keys_error_under_login() -> None:
 
 def test_login_inactive_user_raises_forbidden_not_wrong_credentials() -> None:
     repo = AsyncMock()
-    user = AsyncMock()
+    user = orm_user()
     user.Activated = False
     user.IsRemoved = False
     user.AccessPolicy = 0
@@ -64,7 +65,7 @@ def test_login_inactive_user_raises_forbidden_not_wrong_credentials() -> None:
 def test_login_banned_user_raises_forbidden_not_wrong_credentials() -> None:
     # AccessPolicy is a [Flags] enum: FullBan = 1 << 2
     repo = AsyncMock()
-    user = AsyncMock()
+    user = orm_user()
     user.Activated = True
     user.IsRemoved = False
     user.AccessPolicy = 4
@@ -79,7 +80,7 @@ def test_login_banned_user_raises_forbidden_not_wrong_credentials() -> None:
 
 def test_login_success_creates_persistent_session_when_remember_me() -> None:
     repo = AsyncMock()
-    user = AsyncMock()
+    user = orm_user()
     user.UserId = "11111111-1111-1111-1111-111111111111"
     user.Login = "alice"
     user.Email = "alice@example.invalid"
@@ -137,7 +138,7 @@ def test_get_current_returns_envelope_for_valid_session() -> None:
         "invisible": False,
     }
     repo = AsyncMock()
-    user = AsyncMock()
+    user = orm_user()
     user.UserId = user_id
     user.Login = "alice"
     user.Email = "alice@example.invalid"
@@ -206,7 +207,7 @@ def test_require_session_refresh_extends_from_session_expiration_not_now() -> No
         "invisible": False,
     }
     repo = AsyncMock()
-    user = AsyncMock()
+    user = orm_user()
     user.UserId = user_id
     user.Login = "alice"
     user.Email = "alice@example.invalid"

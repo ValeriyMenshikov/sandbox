@@ -13,7 +13,7 @@ EXPECTED_APP_MAP_KEYS = {
     "broker",
     "admin",
     "accountV1",
-    "dm_api_forum",
+    "forum",
 }
 
 
@@ -21,12 +21,7 @@ def test_app_map_keys_are_pinned() -> None:
     assert set(APP_MAP.keys()) == EXPECTED_APP_MAP_KEYS
 
 
-def test_app_map_account_v1_emulates_dm_account() -> None:
-    from application.services.account.app import app as dm_account_app
-
-    assert APP_MAP["accountV1"] is dm_account_app
-
-
-def test_app_map_dm_forum_prefix_was_not_renamed_ahead_of_its_phase() -> None:
-    """Renamed to `forum` in Фаза 4."""
-    assert "dm_api_forum" in APP_MAP
+def test_app_map_v1_apps_serve_the_dm_routes() -> None:
+    paths = {getattr(route, "path", "") for route in APP_MAP["accountV1"].routes}
+    assert "/v1/account/login" in paths
+    assert "/v1/fora/{id}/topics" in {getattr(route, "path", "") for route in APP_MAP["forum"].routes}

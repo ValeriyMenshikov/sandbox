@@ -9,9 +9,8 @@ from nuke_di.fastapi import ClientRouter
 from starlette.responses import JSONResponse
 
 from application.clients.brokers.kafka.producer import KafkaProducer
-from application.clients.http.dm_api_account.apis.account_api import Registration
 from application.services.account.exceptions import ActivationTokenInvalidError
-from application.services.account.schema import UserEnvelope
+from application.services.account.schema import Registration, UserEnvelope
 from application.services.account.service import AccountService
 from application.services.register.exceptions import RegistrationError
 from application.services.register.service import RegisterService

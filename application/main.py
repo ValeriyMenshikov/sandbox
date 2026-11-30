@@ -8,6 +8,8 @@ from application import APP_MAP
 from application.dependency.fastapi_di import mount
 from application.grpc import grpc_server
 from application.services.account.dm_app import dm_router
+from application.services.dm import problems
+from application.services.forum.app import forum_router
 
 
 @contextlib.asynccontextmanager
@@ -20,7 +22,9 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
 
 main_app = FastAPI(lifespan=lifespan)
 setup(main_app)
+problems.install(main_app)
 main_app.include_router(dm_router)
+main_app.include_router(forum_router)
 
 
 for app_name, app in APP_MAP.items():
