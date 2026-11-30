@@ -226,4 +226,3 @@ def create_app() -> FastAPI:
     problems.install(app)
     app.include_router(forum_router)
     return app
-
