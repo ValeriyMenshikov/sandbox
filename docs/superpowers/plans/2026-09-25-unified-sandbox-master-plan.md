@@ -10,6 +10,12 @@
 
 **Tech Stack:** Python 3.11+, FastAPI, SQLAlchemy 2 (async) + asyncpg, Motor (Mongo), redis-py, aiokafka, aio-pika (RabbitMQ), opensearch-py, aiochclient (ClickHouse), aiosmtplib (mailhog), grpcio + grpcio-reflection, strawberry-graphql, loguru, uv. DI — библиотека [`nuke-di`](https://github.com/troyan-dy/nuke-di) с PyPI (см. Глобальные ограничения, ADR 0003).
 
+**Пересмотр объёма 2026-11-30 (ADR 0004, имеет приоритет над остальным текстом):** sandbox эмулирует dm в объёме
+account + forum, плюс собственные методы sandbox, вся инфраструктура (Kafka, RabbitMQ, хранилища) и фронтенд с заглушками.
+Вычеркнуто: поиск (Фаза 5, gRPC :5052, `GET /v1/search`), GraphQL и gRPC `account.proto` :5055 (Фаза 6), community/users
+сверх того, что нужно фронту. На sandbox-поверхности: `accountV1` — эмуляция dm account (бывш. `dm_api_account`),
+`accountV2` — собственный account sandbox.
+
 **Spec:** этот документ, разделы «Замороженные контракты» и «Целевая структура» (отдельного спека нет; вопросы объёма закрыты интервью с владельцем 2026-09-25, см. `docs/adr/0001-rewrite-dm-in-python.md`).
 
 ## Репозитории (абсолютные пути)
@@ -44,8 +50,6 @@
 |---|---|---|
 | 5050 | frontend (Vue) | dm |
 | 5051 | HTTP API, dm-поверхность `/v1/...` + Swagger | dm |
-| 5055 | gRPC `account.proto` (dm) | dm |
-| 5052 | gRPC search + server reflection | dm |
 | 8085 | HTTP API, sandbox-поверхность (`/register`, `/account`, …) | sandbox |
 | 50051 | gRPC sandbox (account, account_proxy, kafka proto) | sandbox |
 | 5432 PG · 27017 Mongo · 6379 Redis · 9092/19092 Kafka · 2181 ZK · 8086 AKHQ · 8123/9002 ClickHouse · 5672/15672 RabbitMQ · 9200/9600 OpenSearch · 5601 Dashboards · 1025/5025 mailhog · 9000/9001 Minio · 16686 Jaeger | инфраструктура | оба |
@@ -94,9 +98,9 @@ GraphQL: эндпоинт dm с операциями областей Account и
 
 ### HTTP sandbox-поверхность (`:8085`)
 
-- `dm_api_account` → переименовывается в **`account`** и реализует **полный** контракт account/login (эквивалент dm-поверхности, нативно).
+- `dm_api_account` → переименовывается в **`accountV1`** и реализует **полный** контракт account/login (те же методы, что dm-поверхность).
 - Бывший собственный сервис `account` → переименовывается в **`accountV2`**.
-- `dm_api_forum` → переименовывается в `forum`, нативная реализация (то же правило, что account; подтверждено по аналогии — если владелец захочет оставить старое имя, это одна строка в APP_MAP).
+- `dm_api_forum` → переименовывается в `forum`, эмуляция без прокси (то же правило, что account; подтверждено по аналогии — если владелец захочет оставить старое имя, это одна строка в APP_MAP).
 - `register`, `users`, `auth`, `mail`, `admin`, `broker` — сохраняются с текущими путями и схемами (уроки завязаны).
 - Прокси-доступ к письмам mailhog через sandbox API сохраняется (часть уроков ходит через него, часть — напрямую в `:5025`).
 
@@ -164,10 +168,10 @@ sandbox/
 | 0 | Заморозка контрактов (фикстуры с живого dm) | — (задачи ниже, план не нужен) |
 | 1 | Скелет: DI, структура, единый compose, e2e-каркас | `2026-…-phase-1-skeleton.md` (написать) |
 | 2 | Домен Account: нативная реализация, письма, Kafka | (написать) |
-| 3 | Community: users + детали профиля | (написать) |
+| 3 | ~~Community~~ — только то, что нужно фронту, входит в Фазу 7 | — |
 | 4 | Домен Forum | (написать) |
-| 5 | Search: RMQ-индексация, OpenSearch, gRPC :5052 | (написать) |
-| 6 | GraphQL + gRPC account.proto (:5055) | (написать) |
+| 5 | ~~Search~~ — вычеркнуто (ADR 0004), во фронте заглушка | — |
+| 6 | ~~GraphQL + gRPC account.proto~~ — вычеркнуто (ADR 0004) | — |
 | 7 | Фронтенд: вендоринг, заглушки, notifications | (написать) |
 | 8 | Приёмка и деплой | (задачи ниже) |
 

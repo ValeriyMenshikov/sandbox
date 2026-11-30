@@ -23,7 +23,7 @@ from application.services.account.service import AccountService
 
 AUTH_TOKEN_HEADER = "X-Dm-Auth-Token"
 
-dm_router = ClientRouter(tags=["Account", "Login"])
+dm_router = ClientRouter()
 
 
 def _validation_problem(errors: dict[str, list[str]]) -> JSONResponse:
@@ -45,7 +45,7 @@ def _problem(status_code: int, detail: str) -> JSONResponse:
     )
 
 
-@dm_router.post("/v1/account", status_code=status.HTTP_201_CREATED)
+@dm_router.post("/v1/account", status_code=status.HTTP_201_CREATED, tags=["Account"])
 async def register(registration: Registration, account_service: AccountService, response: Response) -> Response:
     try:
         await account_service.register(registration)
@@ -57,7 +57,7 @@ async def register(registration: Registration, account_service: AccountService, 
     return response
 
 
-@dm_router.get("/v1/account", response_model=UserEnvelope)
+@dm_router.get("/v1/account", response_model=UserEnvelope, tags=["Account"])
 async def get_current(
     account_service: AccountService, x_dm_auth_token: Annotated[Optional[str], Header()] = None
 ) -> UserEnvelope | JSONResponse:
@@ -69,7 +69,7 @@ async def get_current(
         return _problem(401, "User must be authenticated")
 
 
-@dm_router.post("/v1/account/password", response_model=UserEnvelope)
+@dm_router.post("/v1/account/password", response_model=UserEnvelope, tags=["Account"])
 async def reset_password(request: ResetPasswordRequest, account_service: AccountService) -> UserEnvelope | JSONResponse:
     try:
         return await account_service.reset_password(request)
@@ -77,7 +77,7 @@ async def reset_password(request: ResetPasswordRequest, account_service: Account
         return _validation_problem(exc.errors)
 
 
-@dm_router.put("/v1/account/password", response_model=UserEnvelope)
+@dm_router.put("/v1/account/password", response_model=UserEnvelope, tags=["Account"])
 async def change_password(
     request: ChangePasswordRequest,
     account_service: AccountService,
@@ -95,7 +95,7 @@ async def change_password(
         return _validation_problem({"old_password": ["Invalid"]})
 
 
-@dm_router.put("/v1/account/email", response_model=UserEnvelope)
+@dm_router.put("/v1/account/email", response_model=UserEnvelope, tags=["Account"])
 async def change_email(request: ChangeEmailRequest, account_service: AccountService) -> UserEnvelope | JSONResponse:
     try:
         return await account_service.change_email(request.login, request.password, request.email)
@@ -105,7 +105,7 @@ async def change_email(request: ChangeEmailRequest, account_service: AccountServ
 
 # After `PUT .../password` and `.../email`: Starlette matches routes in registration order, so `{token}` first
 # would swallow them
-@dm_router.put("/v1/account/{token}", response_model=UserEnvelope)
+@dm_router.put("/v1/account/{token}", response_model=UserEnvelope, tags=["Account"])
 async def activate(token: str, account_service: AccountService) -> UserEnvelope | JSONResponse:
     try:
         envelope = await account_service.activate(token)
@@ -114,7 +114,7 @@ async def activate(token: str, account_service: AccountService) -> UserEnvelope 
     return envelope
 
 
-@dm_router.post("/v1/account/login", response_model=UserEnvelope)
+@dm_router.post("/v1/account/login", response_model=UserEnvelope, tags=["Login"])
 async def login(
     credentials: LoginCredentials, account_service: AccountService, response: Response
 ) -> UserEnvelope | JSONResponse:
@@ -128,7 +128,7 @@ async def login(
     return envelope
 
 
-@dm_router.delete("/v1/account/login", status_code=204)
+@dm_router.delete("/v1/account/login", status_code=204, tags=["Login"])
 async def logout(
     account_service: AccountService, x_dm_auth_token: Annotated[Optional[str], Header()] = None
 ) -> Response:
@@ -141,7 +141,7 @@ async def logout(
     return Response(status_code=204)
 
 
-@dm_router.delete("/v1/account/login/all", status_code=204)
+@dm_router.delete("/v1/account/login/all", status_code=204, tags=["Login"])
 async def logout_all(
     account_service: AccountService, x_dm_auth_token: Annotated[Optional[str], Header()] = None
 ) -> Response:

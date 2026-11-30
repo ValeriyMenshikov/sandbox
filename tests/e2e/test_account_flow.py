@@ -36,9 +36,12 @@ def test_full_account_flow(e2e_stack_ready: None) -> None:
     login = f"e2e-{uuid.uuid4().hex[:12]}"
     password, email = "e2eFlowPass123", f"{login}@example.invalid"
 
-    # POST /account is redirected (307) to the mount root /account/
+    # POST /accountV1 is redirected (307) to the mount root /accountV1/
     register_response = httpx.post(
-        f"{BASE}/account", json={"login": login, "email": email, "password": password}, timeout=5, follow_redirects=True
+        f"{BASE}/accountV1",
+        json={"login": login, "email": email, "password": password},
+        timeout=5,
+        follow_redirects=True,
     )
     assert register_response.status_code == 201
 
@@ -54,17 +57,17 @@ def test_full_account_flow(e2e_stack_ready: None) -> None:
             time.sleep(0.5)
     assert token is not None, "activation email never arrived in mailhog"
 
-    activate_response = httpx.put(f"{BASE}/account/{token}", timeout=5)
+    activate_response = httpx.put(f"{BASE}/accountV1/{token}", timeout=5)
     assert activate_response.status_code == 200
 
     login_response = httpx.post(
-        f"{BASE}/account/login", json={"login": login, "password": password, "remember_me": False}, timeout=5
+        f"{BASE}/accountV1/login", json={"login": login, "password": password, "remember_me": False}, timeout=5
     )
     assert login_response.status_code == 200
     auth_token = login_response.headers["X-Dm-Auth-Token"]
 
     change_password_response = httpx.put(
-        f"{BASE}/account/password",
+        f"{BASE}/accountV1/password",
         json={"login": login, "old_password": password, "new_password": "e2eNewPass456"},
         headers={"X-Dm-Auth-Token": auth_token},
         timeout=5,
@@ -72,18 +75,18 @@ def test_full_account_flow(e2e_stack_ready: None) -> None:
     assert change_password_response.status_code == 200
 
     logout_response = httpx.request(
-        "DELETE", f"{BASE}/account/login", headers={"X-Dm-Auth-Token": auth_token}, timeout=5
+        "DELETE", f"{BASE}/accountV1/login", headers={"X-Dm-Auth-Token": auth_token}, timeout=5
     )
     assert logout_response.status_code == 204
 
     relogin_response = httpx.post(
-        f"{BASE}/account/login", json={"login": login, "password": "e2eNewPass456", "remember_me": False}, timeout=5
+        f"{BASE}/accountV1/login", json={"login": login, "password": "e2eNewPass456", "remember_me": False}, timeout=5
     )
     assert relogin_response.status_code == 200
 
     logout_all_response = httpx.request(
         "DELETE",
-        f"{BASE}/account/login/all",
+        f"{BASE}/accountV1/login/all",
         headers={"X-Dm-Auth-Token": relogin_response.headers["X-Dm-Auth-Token"]},
         timeout=5,
     )

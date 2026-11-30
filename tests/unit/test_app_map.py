@@ -12,7 +12,7 @@ EXPECTED_APP_MAP_KEYS = {
     "accountV2",
     "broker",
     "admin",
-    "account",
+    "accountV1",
     "dm_api_forum",
 }
 
@@ -21,9 +21,10 @@ def test_app_map_keys_are_pinned() -> None:
     assert set(APP_MAP.keys()) == EXPECTED_APP_MAP_KEYS
 
 
-def test_app_map_account_key_now_serves_the_native_implementation() -> None:
-    assert "account" in APP_MAP
-    assert "dm_api_account" not in APP_MAP
+def test_app_map_account_v1_emulates_dm_account() -> None:
+    from application.services.account.app import app as dm_account_app
+
+    assert APP_MAP["accountV1"] is dm_account_app
 
 
 def test_app_map_dm_forum_prefix_was_not_renamed_ahead_of_its_phase() -> None:

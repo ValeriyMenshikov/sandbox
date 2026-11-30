@@ -75,8 +75,8 @@ def test_change_email_route_is_not_shadowed_by_activate_token_route(
 def test_mounted_under_main_app_style_composition_is_reachable_at_plain_account_path(
     fake_service: AsyncMock,
 ) -> None:
-    """Routes are relative to the mount point: no hardcoded "/account" inside the app."""
-    with TestClient(serve(account_app, "/account")) as client:
+    """Routes are relative to the mount point: no hardcoded prefix inside the app."""
+    with TestClient(serve(account_app, "/accountV1")) as client:
         fake_service.register.return_value = None
-        response = client.post("/account", json={"login": "alice", "email": "a@b.invalid", "password": "longenough"})
+        response = client.post("/accountV1", json={"login": "alice", "email": "a@b.invalid", "password": "longenough"})
     assert response.status_code == 201
