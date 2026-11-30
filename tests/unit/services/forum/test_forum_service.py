@@ -133,7 +133,7 @@ def test_comments_need_text_and_an_open_topic() -> None:
 
 def test_only_the_author_or_an_administrator_deletes_a_comment() -> None:
     author, stranger, admin = orm_user(), orm_user(Login="bob"), orm_user(Login="admin", Role=1 | 2)
-    comment = Comment(
+    comment: Any = Comment(
         CommentId=uuid.uuid4(), EntityId=uuid.uuid4(), UserId=author.UserId, CreateDate=datetime.now(timezone.utc)
     )
     service, repo = _service(comment=comment)

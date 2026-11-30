@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 10
 RETRY_DELAY_SECONDS = 3.0
 
-TABLES = [User, Token, Fora, ForumModerator, Comment, ForumTopic, Like]
+TABLES: list[Any] = [User, Token, Fora, ForumModerator, Comment, ForumTopic, Like]
 
 # dm's seeded fora (DM.Services.DataAccess/Migrations/20200120160032_Initial.cs):
 # id, title, order, description, ViewPolicy, CreateTopicPolicy
