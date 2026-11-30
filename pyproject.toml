@@ -1,59 +1,63 @@
-[tool.poetry]
+[project]
 name = "sandbox"
 version = "0.1.0"
 description = ""
-authors = ["Menshikov Valeriy Sergeevich <vmenshikov@ozon.ru>"]
+authors = [{ name = "Menshikov Valeriy Sergeevich", email = "vmenshikov@ozon.ru" }]
 readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.2,<0.116",
+    "uvicorn>=0.31.1,<0.32",
+    "grpcio-tools>=1.66.2,<2",
+    "curlify2>=2.0.0,<3",
+    "grpcio-reflection>=1.66.2,<2",
+    "googleapis-common-protos>=1.65.0,<2",
+    "grpcio>=1.66.2,<2",
+    "mypy-protobuf>=3.6.0,<4",
+    "protobuf>=5.28.2,<6",
+    "redis>=5.1.1,<6",
+    "pydantic-settings>=2.6.0,<3",
+    "sqlalchemy>=2.0.36,<3",
+    "asyncpg>=0.30.0,<0.31",
+    "greenlet>=3.1.1,<4",
+    "aiochclient>=2.6.0,<3",
+    "orjson>=3.10.10,<4",
+    "aiokafka>=0.12.0,<0.13",
+    "loguru>=0.7.3,<0.8",
+    "restcodegen>=1.1.1,<2",
+    "motor>=3.7.1,<4",
+    "aio-pika>=10.0.2,<11",
+    "aiosmtplib>=5.1.3,<6",
+    "bcrypt>=5.0.0,<6",
+    "cryptography>=50.0.1,<51",
+    # pinned to a patch range: application/dependency/fastapi_di.py relies on an internal of nuke-di
+    "nuke-di[fastapi]>=3.0.2,<3.1",
+]
 
-[tool.poetry.dependencies]
-python = "^3.11"
-fastapi = "^0.115.2"
-uvicorn = "^0.31.1"
-grpcio-tools = "^1.66.2"
-curlify2 = "^2.0.0"
-grpcio-reflection = "^1.66.2"
-googleapis-common-protos = "^1.65.0"
-grpcio = "^1.66.2"
-mypy-protobuf = "^3.6.0"
-protobuf = "^5.28.2"
-redis = "^5.1.1"
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1,<10",
+    # lint/format (`make lint`)
+    "ruff>=0.1.5,<1.0.0",
+    "mypy>=1.5.0,<2",
+    "types-protobuf>=4.24.0.20240311,<5",
+    "types-pyyaml>=6.0.12.12,<7",
+    "types-toml>=0.10.8.20240310,<0.11",
+    "types-requests>=2.0.0,<3",
+    "types-redis>=4.6.0,<6.0.0",
+    "black[jupyter]>=24.4.2,<25",
+]
 
-# for nuke lint/format
-ruff = ">=0.1.5, <1.0.0"
-mypy = "^1.5.0"
-types-protobuf = "^4.24.0.20240311"
-types-pyyaml = "^6.0.12.12"
-types-toml = "^0.10.8.20240310"
-types-requests = "^2.0.0"
-types-redis = ">=4.6.0, <6.0.0"
-black = {extras = ["jupyter"], version = "^24.4.2"}
-
-pydantic-settings = "^2.6.0"
-sqlalchemy = "^2.0.36"
-asyncpg = "^0.30.0"
-greenlet = "^3.1.1"
-aiochclient = "^2.6.0"
-orjson = "^3.10.10"
-
-### lint & format config
-aiokafka = "^0.12.0"
-loguru = "^0.7.3"
-restcodegen = "^1.1.1"
-motor = "^3.7.1"
-aio-pika = "^10.0.2"
-aiosmtplib = "^5.1.3"
-bcrypt = "^5.0.0"
-cryptography = "^50.0.1"
-
-[tool.poetry.group.dev.dependencies]
-pytest = "^9.1.1"
+[tool.uv]
+# An application, not a library: `uv sync` installs the dependencies only, the code runs from the checkout
+package = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
 # e2e tests need a live `docker compose` stack; deselected by default so a developer with no
 # Docker running never sees one fail. Run them explicitly with `-m e2e` (this overrides the
-# default), e.g. `poetry run pytest tests/e2e -m e2e -v`. See tests/e2e/conftest.py.
+# default), e.g. `uv run pytest tests/e2e -m e2e -v`. See tests/e2e/conftest.py.
 addopts = "-m 'not e2e'"
 markers = [
     "e2e: needs a live docker-compose stack (deselected by default, opt in with -m e2e)",
@@ -107,8 +111,3 @@ exclude = ["application/clients/grpc"]
 ignore_missing_imports = true
 check_untyped_defs = true
 disallow_untyped_defs = true
-
-
-[build-system]
-requires = ["poetry-core"]
-build-backend = "poetry.core.masonry.api"

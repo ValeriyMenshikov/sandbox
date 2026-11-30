@@ -1,19 +1,23 @@
 .DEFAULT_GOAL := help
 
+install:
+	@echo "install dependencies (dev group included)"
+	uv sync
+
 run:
 	@echo "run server"
-	uvicorn application.main:main_app --host 0.0.0.0 --port 85 --reload
+	uv run uvicorn application.main:main_app --host 0.0.0.0 --port 85 --reload
 
 format:
 	@echo "format"
-	poetry run ruff format
-	poetry run ruff check --fix .
+	uv run ruff format
+	uv run ruff check --fix .
 
 lint:
 	@echo "lint"
-	poetry run ruff check application tests
-	poetry run ruff format --check application tests
-	poetry run mypy .
+	uv run ruff check application tests
+	uv run ruff format --check application tests
+	uv run mypy .
 
 help:
 	@echo "Usage: make [command]"

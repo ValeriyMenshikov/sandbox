@@ -1,6 +1,17 @@
 # sandbox
 
-poetry run python -m grpc_tools.protoc \
+Зависимости — [uv](https://docs.astral.sh/uv/):
+
+```bash
+uv sync                 # .venv с зависимостями и dev-группой (pytest, ruff, mypy)
+make lint               # ruff + mypy
+uv run pytest           # юнит-тесты; e2e: uv run pytest tests/e2e -m e2e -v
+docker compose up -d --build
+```
+
+Генерация gRPC-кода:
+
+uv run python -m grpc_tools.protoc \
     -I=application/clients/grpc/protos \
     --mypy_out=readable_stubs,quiet:./application/clients/grpc/account \
     --mypy_grpc_out=readable_stubs,quiet:./application/clients/grpc/account \
@@ -9,7 +20,7 @@ poetry run python -m grpc_tools.protoc \
 
 
 
-poetry run python -m grpc_tools.protoc \
+uv run python -m grpc_tools.protoc \
     -I=application/clients/grpc/protos/account_proxy \
     --mypy_out=readable_stubs,quiet:./application/clients/grpc/account_proxy \
     --mypy_grpc_out=readable_stubs,quiet:./application/clients/grpc/account_proxy \
@@ -18,7 +29,7 @@ poetry run python -m grpc_tools.protoc \
 
 
 
-poetry run python -m grpc_tools.protoc \
+uv run python -m grpc_tools.protoc \
     -I=application/clients/grpc/protos/kafka \
     --mypy_out=readable_stubs,quiet:./application/clients/grpc/kafka \
     --mypy_grpc_out=readable_stubs,quiet:./application/clients/grpc/kafka \

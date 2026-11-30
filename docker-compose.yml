@@ -1,13 +1,6 @@
 services:
-  # ---------------------------------------------------------------------
-  # api — single FastAPI app. Ports 5051 (dm HTTP surface) and 8085
-  # (sandbox HTTP surface) are published for the SAME container/port 8085:
-  # one app, both surfaces mounted as sub-apps (see application/__init__.py
-  # APP_MAP), so both old dm URLs and sandbox URLs hit it automatically.
-  # Frontend (5050), gRPC search+reflection (5052) and gRPC account (5055)
-  # are not mapped: those surfaces don't exist yet (Фаза 7, Фаза 5, Фаза 6
-  # of docs/superpowers/plans/2026-09-25-unified-sandbox-master-plan.md).
-  # ---------------------------------------------------------------------
+  # api: one app for both surfaces, 8085 (sandbox) and 5051 (dm) go to the same port.
+  # 5050/5052/5055 appear with Фазы 5–7.
   api:
     container_name: 'sandbox'
     build: .
@@ -21,15 +14,10 @@ services:
       - CH_HOST=clickhouse
       - SMTP_HOST=mailhog
       - HTTP_MAILHOG=http://mailhog:8025/
-      # Settings default (CACHE_HOST = "redis-sandbox") happens to match
-      # the `cache` container_name, so this only "worked" by coincidence —
-      # renaming that container would kill api at boot with SystemExit.
       - CACHE_HOST=cache
       - MONGO_HOST=mongo
       - RABBIT_HOST=rabbitmq
     restart: unless-stopped
-    # Measured idle ~127MiB (docker stats, cold-start baseline); capped at
-    # 3x that for request/gRPC/DI-client headroom under load.
     mem_limit: 384m
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8085/docs', timeout=3)\""]
@@ -53,31 +41,15 @@ services:
       rabbitmq:
         condition: service_healthy
 
-  # ---------------------------------------------------------------------
-  # migration — one-shot job, adapted from dm's DM/docker-compose.yml
-  # `migration` service pattern (run infra migrations before `api` starts,
-  # gated on `service_completed_successfully`). Unlike dm's version this
-  # does NOT build the C# API image (that's the application being
-  # replaced) — it reuses our own `api` image and only runs the Python
-  # migration scripts already checked into migrations/.
-  #
-  # migrations/ch/01_create_tables.py creates the `sandbox` ClickHouse
-  # database + `user_registration_events` table used by register analytics.
-  # migrations/pg/01_create_account_tables.py (Фаза 2 Task 2) creates the
-  # `Users` and `Tokens` tables every later PG-touching task depends on —
-  # see docs/superpowers/plans/2026-09-25-unified-sandbox-master-plan.md:208.
-  # ---------------------------------------------------------------------
+  # migration: one-shot job before `api` (ClickHouse tables, Postgres account tables).
   migration:
     container_name: 'sandbox-migration'
     build: .
-    command: ["sh", "-c", "poetry run python migrations/ch/01_create_tables.py && poetry run python migrations/pg/01_create_account_tables.py"]
+    command: ["sh", "-c", "python migrations/ch/01_create_tables.py && python migrations/pg/01_create_account_tables.py"]
     environment:
       - PYTHONPATH=/app
       - CH_HOST=clickhouse
-      # Settings.DB_HOST defaults to the external BASE_HOST IP (see
-      # application/settings.py), not the in-network "postgres" hostname —
-      # without this override migrations/pg/01_create_account_tables.py
-      # would dial out to that external host instead of sandbox-postgres.
+      # Settings.DB_HOST defaults to an external host
       - DB_HOST=postgres
     volumes:
       - ./migrations:/app/migrations:ro
@@ -87,45 +59,33 @@ services:
       clickhouse:
         condition: service_healthy
 
-  # ---------------------------------------------------------------------
-  # Consumer placeholders — application/consumers/{search_indexer,
-  # notifications,kafka_register}.py do not exist yet (mail.py landed in
-  # Фаза 2 Task 8). Declaring the not-yet-implemented ones here (with
-  # `profiles: [consumers]`) makes the target topology visible and
-  # documented without starting them: services outside the active profile
-  # set are skipped entirely by `docker compose up`, so a missing module
-  # can't crash-loop a cold start. Run with
-  # `docker compose --profile consumers up` once each entrypoint exists.
-  # ---------------------------------------------------------------------
+  # Consumers: `docker compose --profile consumers up`. search-indexer and notifications
+  # are not written yet (Фазы 5, 7); the profile keeps them out of a plain `up`.
   consumer-mail:
     container_name: 'sandbox-consumer-mail'
     build: .
     profiles: ["consumers"]
-    command: ["poetry", "run", "python", "-m", "application.consumers.mail"]
+    command: ["python", "-m", "application.consumers.mail"]
     environment:
       - SMTP_HOST=mailhog
-      # Settings.RABBIT_HOST already defaults to "rabbitmq" (application/settings.py), matching
-      # this compose network's service name, so this override is not load-bearing -- added anyway
-      # for consistency with every other consumer service here explicitly stating every setting
-      # it depends on (see `api`, `consumer-kafka-register`).
       - RABBIT_HOST=rabbitmq
     depends_on:
       rabbitmq:
         condition: service_healthy
       mailhog:
         condition: service_started
-    # Implemented in Фаза 2 (master-plan.md:208): RMQ → consumers/mail.py → mailhog.
 
   consumer-kafka-register:
     container_name: 'sandbox-consumer-kafka-register'
     build: .
     profiles: ["consumers"]
-    command: ["poetry", "run", "python", "-m", "application.consumers.kafka_register"]
+    command: ["python", "-m", "application.consumers.kafka_register"]
     environment:
       - KAFKA_URL=kafka:19092
       - CH_HOST=clickhouse
       - DB_HOST=postgres
       - RABBIT_HOST=rabbitmq
+      - MONGO_HOST=mongo
     depends_on:
       kafka:
         condition: service_healthy
@@ -135,58 +95,38 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-    # Implemented in Фаза 2 (master-plan.md:208): register-events/register-events-errors →
-    # consumers/kafka_register.py, matching consumer-mail's pattern. The module now exists
-    # (application/consumers/kafka_register.py); the `api` service's lifespan no longer runs
-    # this consumer in-process, so this is the only place it runs.
-    # `postgres`/`rabbitmq` ARE depended on (added back): as of Task 16, `RegisterService`
-    # calls the native `AccountService.register()` instead of the `dm_api_account` HTTP proxy,
-    # and `AccountService.register()` needs `AccountRepository` (Postgres, via `PgClient`) and
-    # `RabbitClient` (publishes the activation email). kafka_register.py now resolves/connects
-    # `PgClient`/`RabbitClient` directly alongside `KafkaProducer`/`ClickHouseClient` (still not
-    # the blanket `DI.connect()` -- see that file's own note). The old external-HTTP-call risk
-    # this comment used to disclose (forwarding to a live external dm server via
-    # HTTP_API_ACCOUNT/HTTP_API_LOGIN) is gone: `RegisterService`'s dependency chain no longer
-    # calls `AccountApi`/`LoginApi` at all.
+    # register-events / register-events-errors; MONGO_HOST: the account service tree builds a Mongo
+    # client, which registration never uses.
 
   consumer-search-indexer:
     container_name: 'sandbox-consumer-search-indexer'
     build: .
     profiles: ["consumers"]
-    command: ["poetry", "run", "python", "-m", "application.consumers.search_indexer"]
+    command: ["python", "-m", "application.consumers.search_indexer"]
     depends_on:
       rabbitmq:
         condition: service_healthy
       opensearch:
         condition: service_healthy
-    # Implemented in Фаза 5 (master-plan.md:229): RMQ → OpenSearch.
+    # Фаза 5: RMQ -> OpenSearch.
 
   consumer-notifications:
     container_name: 'sandbox-consumer-notifications'
     build: .
     profiles: ["consumers"]
-    command: ["poetry", "run", "python", "-m", "application.consumers.notifications"]
+    command: ["python", "-m", "application.consumers.notifications"]
     depends_on:
       rabbitmq:
         condition: service_healthy
       mongo:
         condition: service_healthy
-    # Implemented in Фаза 7 (master-plan.md:241): RMQ → Mongo.
+    # Фаза 7: RMQ -> Mongo.
 
-  # ---------------------------------------------------------------------
-  # Infrastructure — full table from the master plan / frozen port
-  # contract. PG config lifted from dm's DM/docker-compose.yml `postgres`
-  # service (pg_hba copied verbatim from dm/DM/postgres/pg_hba.conf);
-  # mongo/rabbitmq/opensearch/opensearch-dashboards/mailhog/minio/jaeger
-  # lifted the same way. No external `dm-full-app` network anymore —
-  # everything talks over the default compose network.
-  # ---------------------------------------------------------------------
+  # Infrastructure: the frozen ports of the master plan; postgres/pg_hba as in dm.
   postgres:
     container_name: 'sandbox-postgres'
     image: 'postgres:16.0'
     restart: unless-stopped
-    # Measured idle ~35MiB; capped well above that for shared_buffers/
-    # connection overhead under real load without leaving it unbounded.
     mem_limit: 384m
     command: ["postgres", "-c", "hba_file=/etc/postgresql/pg_hba.conf"]
     ports:
@@ -199,8 +139,6 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
     healthcheck:
-      # pg_isready checks the server is actually accepting connections
-      # (handshake-level), not just that the process is running.
       test: ["CMD-SHELL", "pg_isready -U postgres -d dm3.5"]
       interval: 5s
       timeout: 5s
@@ -208,22 +146,16 @@ services:
 
   mongo:
     container_name: 'sandbox-mongo'
-    # Pinned: `mongo:latest` on a persistent named volume is a scheduled
-    # failure — a future major-version pull refuses to start against an
-    # existing data directory from an older major version. 8.0 is current
-    # stable at time of writing.
+    # Pinned: a new major version refuses an older data directory
     image: 'mongo:8.0'
     restart: unless-stopped
-    # Measured idle ~105MiB. WiredTiger auto-sizes its cache from visible
-    # container memory (cgroup-aware), so this cap also bounds that cache
-    # rather than letting it read host RAM.
+    # Also bounds the WiredTiger cache, which sizes itself from visible memory
     mem_limit: 384m
     ports:
       - '27017:27017'
     volumes:
       - mongo_data:/data/db
     healthcheck:
-      # A real admin ping round-trip, not just "process started".
       test: ["CMD-SHELL", "mongosh --quiet --eval 'db.adminCommand(\"ping\")'"]
       interval: 5s
       timeout: 5s
@@ -233,9 +165,6 @@ services:
     container_name: 'redis-sandbox'
     image: redis:7.2.4-alpine
     restart: always
-    # Measured idle ~9MiB. Redis keeps its whole dataset in RAM, so this
-    # is a real ceiling on cached data, not slack — 256m is generous for
-    # a teaching sandbox's session/cache volume.
     mem_limit: 256m
     ports:
       - '6379:6379'
@@ -249,10 +178,7 @@ services:
     image: yandex/clickhouse-server
     container_name: 'clickhouse-sandbox'
     restart: unless-stopped
-    # Measured idle ~152MiB. ClickHouse has no fixed heap — it will use
-    # whatever memory it can see for merges and query buffers, which is
-    # exactly the unbounded-growth risk flagged in review. Capped well
-    # above idle (comparable to kafka's cap) rather than left open.
+    # ClickHouse takes all the memory it sees
     mem_limit: 1g
     ports:
       - "8123:8123"
@@ -263,10 +189,7 @@ services:
       - ./config:/etc/clickhouse-server/config
       - ./users:/etc/clickhouse-server/users
     healthcheck:
-      # Probe HTTP :8123/ping — the port the app and the migration script
-      # both actually use (application/settings.py `ch_url`), not the
-      # native protocol port 9000 the previous check used. A gate that
-      # matches what's actually being depended on.
+      # The HTTP port the app uses, not the native 9000
       test: ["CMD-SHELL", "wget -qO- http://localhost:8123/ping || exit 1"]
       interval: 5s
       timeout: 5s
@@ -283,22 +206,12 @@ services:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_SERVER_ID: 1
       ZOOKEEPER_SERVERS: zoo1:2888:3888
-      # zookeeper-server-start execs through the same kafka-run-class.sh as
-      # kafka-server-start (verified against this image's own
-      # /etc/confluent/docker/launch), which reads KAFKA_HEAP_OPTS
-      # regardless of which Confluent component it's launching — this is
-      # the correct heap-cap var for zookeeper too, not a copy-paste error.
+      # Read by zookeeper too (same kafka-run-class.sh)
       KAFKA_HEAP_OPTS: "-Xmx256m -Xms256m"
     mem_limit: 512m
     restart: unless-stopped
     healthcheck:
-      # `ruok` is not in cp-zookeeper 7.3.2's default 4lw whitelist (only
-      # `srvr` is, and this image's zookeeper.properties.template has no
-      # env var to change that whitelist) and answers "not executed
-      # because it is not in the whitelist" instead of `imok` — verified
-      # against the running container. `srvr` IS whitelisted by default and
-      # only returns server stats (including `Mode: standalone`) once ZK is
-      # actually serving, so it's an equally real readiness check.
+      # `ruok` is not whitelisted in this image; `srvr` answers only once ZK serves
       test: ["CMD-SHELL", "echo srvr | nc -w 2 localhost 2181 | grep -q 'Mode:'"]
       interval: 5s
       timeout: 5s
@@ -314,12 +227,7 @@ services:
       - "19092:19092" # Порт для внутренних брокеров
     environment:
       KAFKA_LISTENERS: INTERNAL://0.0.0.0:19092,EXTERNAL://0.0.0.0:9092
-      # EXTERNAL is what clients OUTSIDE the compose network connect to.
-      # Defaults to localhost so a local cold start works out of the box;
-      # the owner overrides KAFKA_EXTERNAL_HOST=<server-ip> in their own
-      # env (e.g. a .env file, not committed) to advertise the deployed
-      # server's address instead. Do not hardcode a server IP here again —
-      # that redirected localhost:9092 clients off-box (see fix findings).
+      # For clients outside the compose network; on the server set KAFKA_EXTERNAL_HOST=<server-ip>
       KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,EXTERNAL://${KAFKA_EXTERNAL_HOST:-localhost}:9092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
@@ -340,14 +248,7 @@ services:
       zookeeper:
         condition: service_healthy
     healthcheck:
-      # Asks the broker for its supported API versions over the real
-      # protocol — only succeeds once the broker is actually serving.
-      # Must probe the INTERNAL listener (localhost:19092), not the
-      # EXTERNAL one (localhost:9092): kafka-broker-api-versions fetches
-      # cluster metadata and then re-dials each broker at its ADVERTISED
-      # address, so probing 9092 leaves the container and contacts
-      # whatever host KAFKA_EXTERNAL_HOST resolves to instead of the
-      # broker that's actually being health-checked.
+      # The internal listener: the client re-dials the advertised address, and 9092 advertises the external one
       test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:19092"]
       interval: 5s
       timeout: 5s
@@ -359,11 +260,7 @@ services:
     image: tchiotludo/akhq
     container_name: akhq
     restart: unless-stopped
-    # Measured idle ~440MiB (no explicit heap flags set — its JVM was
-    # auto-sizing off full host RAM before this cap existed). 640m gives
-    # ~1.45x idle; Java 10+ re-reads the cgroup limit on start and will
-    # size its default heap fraction from that instead of host RAM once
-    # this is in place. Verified akhq stays healthy under this cap below.
+    # Java sizes its heap from this limit
     mem_limit: 640m
     ports:
       - "8086:8080" # Порт для доступа к интерфейсу
@@ -384,8 +281,6 @@ services:
     image: 'rabbitmq:3-management'
     hostname: 'sandbox-rabbitmq'
     restart: unless-stopped
-    # Measured idle ~137MiB (Erlang VM baseline). Capped with headroom for
-    # queued messages once Фаза 2+ consumers are wired up.
     mem_limit: 384m
     ports:
       - '15672:15672'
@@ -400,13 +295,7 @@ services:
     container_name: 'sandbox-opensearch'
     image: 'opensearchproject/opensearch:2'
     restart: unless-stopped
-    # Re-reviewed: 1g against -Xmx512m left only ~170MiB of off-heap
-    # headroom (measured 840.6MiB/1GiB = 82% at idle, per docker stats).
-    # Off-heap (Lucene segment buffers, OS cache, thread pools) grows
-    # under real indexing/query load — exactly what Фаза 5's
-    # search-indexer will add. Heap stays at 512m; only the container
-    # ceiling moves, to 1.5g, giving ~1GiB of off-heap room instead of
-    # ~170MiB.
+    # Heap 512m; the rest is off-heap room for indexing
     mem_limit: 1.5g
     ports:
       - '9200:9200'
@@ -429,7 +318,6 @@ services:
     image: opensearchproject/opensearch-dashboards:2
     container_name: 'sandbox-opensearch-dashboards'
     restart: unless-stopped
-    # Measured idle ~190MiB (Node.js process). Capped with ~2x headroom.
     mem_limit: 384m
     ports:
       - '5601:5601'
@@ -450,48 +338,18 @@ services:
     container_name: 'sandbox-mailhog'
     image: 'mailhog/mailhog'
     restart: unless-stopped
-    # Measured idle ~10MiB. Trivial SMTP catcher; capped generously anyway.
     mem_limit: 128m
     ports:
       - '1025:1025'
       - '5025:8025'
 
   minio:
-    # quay.io/minio/minio and docker.io/minio/minio both now require a
-    # MinIO account login to pull any tag (MinIO disabled anonymous pulls
-    # 2026-09-24). bitnamilegacy/minio (used in the first pass) is the
-    # wrong fix: Broadcom moved the Bitnami catalogue there 2025-08-28 with
-    # NO further updates/support and an announced ~6-month retention that
-    # has already lapsed (Sept 2026) — a CVE-frozen, soon-to-vanish image
-    # for a service whose ports are published on all interfaces.
-    #
-    # cgr.dev/chainguard/minio is the maintained alternative (same
-    # trade-off trinodb/trino and apache/hudi made during this outage), but
-    # this sandbox's network returns 403 on unauthenticated cgr.dev pulls
-    # (verified: `docker pull cgr.dev/chainguard/minio` and even
-    # `cgr.dev/chainguard/wolfi-base`, historically the canonical
-    # no-login image, both 403 here — Chainguard's free-tier registry
-    # access rules appear to have tightened since the fix was written).
-    # Chainguard also publishes the same free-tier image to Docker Hub
-    # (`docker pull chainguard/minio` — verified working, no login,
-    # multi-arch, built 2026-09-24) and that mirror is what this compose
-    # actually uses. Trade-off is the same either way: the free tier is
-    # `:latest`-only, so a frozen pin is exchanged for a floating-but-
-    # patched tag — the better side of that trade for a teaching stack.
-    #
-    # Chainguard runs the real upstream `minio` binary (not a wrapper), so
-    # unlike Bitnami's image it needs an explicit `server` command and
-    # writes to /data (not /bitnami/minio/data). MINIO_REGION is a real
-    # upstream minio env var, so it carries over unchanged. Verified by
-    # running this exact image/command/volume combination standalone and
-    # curling both 9000 (health) and 9001 (console) to 200 before wiring it
-    # into this file.
+    # Official images need a MinIO login since 2026-09, bitnamilegacy is frozen, cgr.dev answers 403:
+    # chainguard/minio on Docker Hub (`:latest` only). It runs plain `minio`, hence `server ... /data`.
     container_name: 'sandbox-minio'
     image: 'chainguard/minio:latest'
     command: ["server", "--console-address", ":9001", "/data/"]
     restart: unless-stopped
-    # Measured idle ~65MiB. Capped with headroom for multipart-upload
-    # buffers once Фаза 6/7 write real objects through it.
     mem_limit: 256m
     ports:
       - '9000:9000'
@@ -503,14 +361,7 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      # Probe both frozen-contract ports. This image has no curl/wget/grep
-      # (Chainguard minimal image — verified by inspecting the filesystem),
-      # so: `mc ready` for 9000 (the bundled minio client, doing a genuine
-      # cluster-readiness call against the S3 API, not just a port probe —
-      # verified it fails while the server is still starting and passes
-      # once serving) and a raw bash /dev/tcp HTTP request for 9001 (the
-      # console — the previous report never touched this port). Both
-      # checks verified standalone before wiring in.
+      # No curl/wget in the image: `mc ready` for 9000, /dev/tcp for the console on 9001
       test:
         - "CMD-SHELL"
         - >-
@@ -528,8 +379,6 @@ services:
     container_name: 'sandbox-jaeger'
     image: jaegertracing/all-in-one:1.6
     restart: unless-stopped
-    # Measured idle ~83MiB (in-memory span storage). Capped with ~3x
-    # headroom for real trace volume.
     mem_limit: 256m
     ports:
       - '5775:5775/udp'
