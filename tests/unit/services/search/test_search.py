@@ -245,3 +245,10 @@ def test_route_defaults_to_the_first_page_of_ten(client: TestClient, search_serv
 
     assert response.json()["paging"] == {"pages": 0, "current": 1, "size": 10, "number": 0, "total": 0}
     search_service.search.assert_awaited_once_with(None, None, 0, 10)
+
+
+def test_indexed_events_are_the_search_engine_queue_bindings() -> None:
+    from application.clients.brokers.rabbit.topology import SEARCH_ENGINE
+    from application.services.search.indexer import INDEXED_EVENTS
+
+    assert {event.routing_key for event in INDEXED_EVENTS} == set(SEARCH_ENGINE.routing_keys)

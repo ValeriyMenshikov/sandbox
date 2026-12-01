@@ -33,7 +33,7 @@ _start_with_clients = main_app.router.lifespan_context
 
 @contextlib.asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    # No route takes the gRPC server: resolved before setup()'s startup, it connects with the routes' clients
+    # No route takes these clients: resolved before setup()'s startup, they connect with the routes' clients
     DI.resolve(GrpcServer)
     DI.resolve(RealtimeNotificationConsumer)
     async with _start_with_clients(app):
