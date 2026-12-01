@@ -20,19 +20,81 @@ def _get_queue_stats_settled(name: str) -> dict:
     return body
 
 
-def test_connect_declares_durable_mail_topology_visible_in_management_api() -> None:
+def _management(path: str) -> list | dict:
+    response = httpx.get(f"http://localhost:15672/api/{path}", auth=("guest", "guest"), timeout=5)
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_connect_declares_dms_whole_durable_topology_visible_in_management_api() -> None:
     async def _body() -> None:
         client = RabbitClient()
         await client.connect()
-        try:
-            pass  # connecting alone creates the topology
-        finally:
-            await client.disconnect()
+        await client.disconnect()  # connecting alone creates the topology
 
     asyncio.run(_body())
 
+    exchanges = {e["name"]: e for e in _management("exchanges/%2f")}
+    for name, exchange_type in {
+        "dm.mail.sending": "topic",
+        "dm.mail.unsent": "fanout",
+        "dm.events": "topic",
+        "dm.notifications.sent": "topic",
+    }.items():
+        assert exchanges[name]["type"] == exchange_type
+        assert exchanges[name]["durable"] is True
+        assert exchanges[name]["auto_delete"] is False
+
+    queues = {q["name"]: q for q in _management("queues/%2f")}
+    expected_arguments = {
+        "dm.mail.sender": {"x-dead-letter-exchange": "dm.mail.unsent", "x-dead-letter-routing-key": "dm.mail.sender"},
+        "dm.mail.unsent-dlq": {},
+        "dm.search-engine": {},
+        "dm.notifications": {},
+    }
+    for name, arguments in expected_arguments.items():
+        assert queues[name]["durable"] is True
+        assert queues[name]["exclusive"] is False
+        assert queues[name]["auto_delete"] is False
+        assert queues[name]["arguments"] == arguments
+
+    bindings = {
+        queue: sorted(
+            (b["source"], b["routing_key"]) for b in _management(f"queues/%2f/{queue}/bindings") if b["source"]
+        )
+        for queue in expected_arguments
+    }
+    assert bindings["dm.mail.sender"] == [("dm.mail.sending", "#")]
+    assert bindings["dm.mail.unsent-dlq"] == [("dm.mail.unsent", "")]
+    assert bindings["dm.search-engine"] == sorted(
+        ("dm.events", key)
+        for key in (
+            "community.user.activated",
+            "forum.comment.created",
+            "forum.comment.changed",
+            "forum.comment.deleted",
+            "forum.topic.created",
+            "forum.topic.changed",
+            "forum.topic.deleted",
+        )
+    )
+    assert bindings["dm.notifications"] == sorted(
+        ("dm.events", key)
+        for key in (
+            "community.user.activated",
+            "forum.comment.created",
+            "forum.comment.changed",
+            "forum.comment.deleted",
+            "forum.comment.liked",
+            "forum.topic.created",
+            "forum.topic.changed",
+            "forum.topic.deleted",
+            "game.character.created",
+            "forum.topic.liked",
+        )
+    )
+
     body = _get_queue_stats_settled("dm.mail.sender")
-    assert body["durable"] is True
     assert body["messages"] == 0  # exists before any message
 
 

@@ -2,19 +2,24 @@ import json
 from typing import Optional
 
 import aio_pika
-from aio_pika import ExchangeType
 from nuke_di import Client
 
+from application.clients.brokers.rabbit.topology import (
+    EVENTS_EXCHANGE,
+    MAIL_DEAD_LETTER_EXCHANGE,
+    MAIL_EXCHANGE,
+    MAIL_SENDER,
+    declare_durable_topology,
+)
 from application.settings import Settings
 
-MAIL_EXCHANGE = "dm.mail.sending"
-MAIL_QUEUE = "dm.mail.sender"
-MAIL_DEAD_LETTER_EXCHANGE = "dm.mail.unsent"
-EVENTS_EXCHANGE = "dm.events"
+MAIL_QUEUE = MAIL_SENDER.queue
+
+__all__ = ["EVENTS_EXCHANGE", "MAIL_DEAD_LETTER_EXCHANGE", "MAIL_EXCHANGE", "MAIL_QUEUE", "RabbitClient"]
 
 
 class RabbitClient(Client):
-    """`connect()` declares the mail topology and `dm.events` durable: they exist before the first message."""
+    """`connect()` declares dm's durable topology (see `topology.py`): it exists before the first message."""
 
     def __init__(self) -> None:
         self.connection: Optional[aio_pika.abc.AbstractRobustConnection] = None
@@ -24,18 +29,7 @@ class RabbitClient(Client):
         settings = Settings()
         self.connection = await aio_pika.connect_robust(settings.rabbit_url)
         self.channel = await self.connection.channel()
-
-        dead_letter_exchange = await self.channel.declare_exchange(
-            MAIL_DEAD_LETTER_EXCHANGE, ExchangeType.FANOUT, durable=True
-        )
-        mail_exchange = await self.channel.declare_exchange(MAIL_EXCHANGE, ExchangeType.TOPIC, durable=True)
-        mail_queue = await self.channel.declare_queue(
-            MAIL_QUEUE,
-            durable=True,
-            arguments={"x-dead-letter-exchange": dead_letter_exchange.name},
-        )
-        await mail_queue.bind(mail_exchange, routing_key="#")
-        await self.channel.declare_exchange(EVENTS_EXCHANGE, ExchangeType.TOPIC, durable=True)
+        await declare_durable_topology(self.channel)
 
     async def disconnect(self) -> None:
         if self.connection is not None:
@@ -48,9 +42,11 @@ class RabbitClient(Client):
         await self.publish(EVENTS_EXCHANGE, routing_key, {"type": event_type, "entityId": entity_id})
 
     async def publish(self, exchange_name: str, routing_key: str, body: dict) -> None:
+        """Like Jamq's producer: mandatory, body only (no content type, headers or persistence)."""
         assert self.channel is not None, "RabbitClient is not connected; DI.connect() must run first"
         exchange = await self.channel.get_exchange(exchange_name)
         await exchange.publish(
-            aio_pika.Message(body=json.dumps(body).encode("utf-8")),
+            aio_pika.Message(body=json.dumps(body, separators=(",", ":")).encode("utf-8")),
             routing_key=routing_key,
+            mandatory=True,
         )

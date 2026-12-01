@@ -69,8 +69,8 @@ services:
       clickhouse:
         condition: service_healthy
 
-  # Consumers: `docker compose --profile consumers up`. search-indexer and notifications
-  # are not written yet (Фазы 5, 7); the profile keeps them out of a plain `up`.
+  # Consumers: `docker compose --profile consumers up`. search-indexer
+  # is not written yet (Фаза 5); the profile keeps the consumers out of a plain `up`.
   consumer-mail:
     container_name: 'sandbox-consumer-mail'
     build: .
@@ -125,12 +125,19 @@ services:
     build: .
     profiles: ["consumers"]
     command: ["python", "-m", "application.consumers.notifications"]
+    environment:
+      - RABBIT_HOST=rabbitmq
+      - MONGO_HOST=mongo
+      - DB_HOST=postgres
     depends_on:
       rabbitmq:
         condition: service_healthy
       mongo:
         condition: service_healthy
-    # Фаза 7: RMQ -> Mongo.
+      postgres:
+        condition: service_healthy
+    # dm.events (dm.notifications queue) -> Mongo RealtimeNotifications + dm.notifications.sent;
+    # postgres: the generators read the like and its topic.
 
   # Infrastructure: the frozen ports of the master plan; postgres/pg_hba as in dm.
   postgres:

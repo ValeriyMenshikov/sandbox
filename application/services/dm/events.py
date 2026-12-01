@@ -14,6 +14,7 @@ class Event(Enum):
     CHANGED_FORUM_COMMENT = ("forum.comment.changed", 112)
     DELETED_FORUM_COMMENT = ("forum.comment.deleted", 113)
     LIKED_FORUM_COMMENT = ("forum.comment.liked", 114)
+    NEW_CHARACTER = ("game.character.created", 361)
 
     @property
     def routing_key(self) -> str:

@@ -12,6 +12,7 @@ from application.services.account.dm_app import dm_router
 from application.services.community.app import users_router
 from application.services.dm import problems
 from application.services.forum.app import forum_router
+from application.services.notifications.realtime import RealtimeNotificationConsumer
 
 main_app = FastAPI()
 setup(main_app)
@@ -30,6 +31,7 @@ _start_with_clients = main_app.router.lifespan_context
 async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # No route takes the gRPC server: resolved before setup()'s startup, it connects with the routes' clients
     DI.resolve(GrpcServer)
+    DI.resolve(RealtimeNotificationConsumer)
     async with _start_with_clients(app):
         yield
 
