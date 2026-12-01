@@ -275,8 +275,9 @@ services:
     healthcheck:
       # The internal listener: the client re-dials the advertised address, and 9092 advertises the external one
       test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:19092"]
-      interval: 5s
-      timeout: 5s
+      # The probe starts a JVM: on a busy machine it takes longer than 5s
+      interval: 10s
+      timeout: 30s
       retries: 20
       start_period: 20s
 

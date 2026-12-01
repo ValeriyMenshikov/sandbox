@@ -15,7 +15,6 @@
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator';
-import Api from '@/api';
 import { HubConnection } from '@microsoft/signalr';
 import { Action } from 'vuex-class';
 import { NotificationType, UserNotification } from '@/api/models/notifications';
