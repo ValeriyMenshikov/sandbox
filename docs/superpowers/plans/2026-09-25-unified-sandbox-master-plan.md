@@ -10,11 +10,8 @@
 
 **Tech Stack:** Python 3.11+, FastAPI, SQLAlchemy 2 (async) + asyncpg, Motor (Mongo), redis-py, aiokafka, aio-pika (RabbitMQ), opensearch-py, aiochclient (ClickHouse), aiosmtplib (mailhog), grpcio + grpcio-reflection, strawberry-graphql, loguru, uv. DI — библиотека [`nuke-di`](https://github.com/troyan-dy/nuke-di) с PyPI (см. Глобальные ограничения, ADR 0003).
 
-**Пересмотр объёма 2026-11-30 (ADR 0004, имеет приоритет над остальным текстом):** sandbox эмулирует dm в объёме
-account + forum, плюс собственные методы sandbox, вся инфраструктура (Kafka, RabbitMQ, хранилища) и фронтенд с заглушками.
-Вычеркнуто: поиск (Фаза 5, gRPC :5052, `GET /v1/search`), GraphQL и gRPC `account.proto` :5055 (Фаза 6), community/users
-сверх того, что нужно фронту. На sandbox-поверхности: `accountV1` — эмуляция dm account (бывш. `dm_api_account`),
-`accountV2` — собственный account sandbox.
+**Пересмотр объёма (ADR 0004, имеет приоритет над остальным текстом):** эмуляция dm целиком, кроме игр, чатов,
+переписки, опросов и отзывов (во фронтенде — заглушки). RabbitMQ — один в один как в dm, Kafka — как в sandbox.
 
 **Spec:** этот документ, разделы «Замороженные контракты» и «Целевая структура» (отдельного спека нет; вопросы объёма закрыты интервью с владельцем 2026-09-25, см. `docs/adr/0001-rewrite-dm-in-python.md`).
 
@@ -170,8 +167,8 @@ sandbox/
 | 2 | Домен Account — готово: эмуляция dm (`:5051/v1/account*`, `accountV1`), письма, Kafka, `dm.events` | `2026-09-26-phase-2-account.md` |
 | 3 | Community — в объёме фронта: `/v1/users*`, профиль и его настройки | — |
 | 4 | Домен Forum — готово: `:5051/v1/fora*`, `/v1/topics*`, `/v1/forum/comments*`, `forum` на 8085; контракт `docs/contracts/forum.md` | — |
-| 5 | ~~Search~~ — вычеркнуто (ADR 0004), во фронте заглушка | — |
-| 6 | ~~GraphQL, gRPC :5055~~ — вычеркнуто (ADR 0004); dm account.proto отдаётся на :50051 как `account_proxy` поверх эмуляции | — |
+| 5 | Search: `dm.search-engine` → OpenSearch, gRPC :5052, `/v1/search` | — |
+| 6 | GraphQL `/graphql`, gRPC `account.AccountService` :5055; на :50051 — `account_proxy` поверх эмуляции | — |
 | 7 | Фронтенд — готово: `frontend/` на 5050, nginx проксирует `/v1`; игры/чаты/опросы/отзывы — заглушки, хаб уведомлений не подключается; UI-тест `tests/e2e/test_frontend.py` | — |
 | 8 | Приёмка и деплой | (задачи ниже) |
 
