@@ -77,9 +77,11 @@ def test_topic_and_comment_are_searchable(e2e_stack_ready: None) -> None:
     assert topic_id in {entity.id for entity in response.entities}
     assert {entity.type for entity in response.entities} == {search_pb2.FORUM_TOPIC}
 
-    # The topic goes away with its comments (dm: TopicDeletedIndexer deletes by parent)
-    assert httpx.delete(f"{BASE}/v1/topics/{topic_id}", headers=user.headers, timeout=5).status_code == 204
-    _poll(lambda: not [e for e in _search(word) if e["id"] == topic_id], "the topic removal")
+    # A renamed topic is reindexed (dm: TopicChangedIndexer); only staff may delete topics, so no removal here
+    renamed = f"renamed{word}"
+    patched = httpx.patch(f"{BASE}/v1/topics/{topic_id}", json={"title": renamed}, headers=user.headers, timeout=5)
+    assert patched.status_code == 200
+    _poll(lambda: any(e["id"] == topic_id for e in _search(renamed)), "the renamed topic")
 
 
 def test_blank_query_finds_nothing(e2e_stack_ready: None) -> None:
