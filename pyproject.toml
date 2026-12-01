@@ -32,6 +32,8 @@ dependencies = [
     "cryptography>=50.0.1,<51",
     # pinned to a patch range: application/dependency/fastapi_di.py relies on an internal of nuke-di
     "nuke-di[fastapi]>=3.0.2,<3.1",
+    "strawberry-graphql>=0.250",
+    "opensearch-py[async]>=2.7",
 ]
 
 [dependency-groups]
