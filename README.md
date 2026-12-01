@@ -7,7 +7,7 @@ uv sync                 # .venv с зависимостями и dev-групп�
 make lint               # ruff + mypy
 uv run pytest           # юнит-тесты
 docker compose up -d --build
-docker compose --profile consumers up -d consumer-mail consumer-kafka-register
+docker compose --profile consumers up -d consumer-mail consumer-kafka-register consumer-notifications consumer-search-indexer
 uv run playwright install chromium   # один раз, для UI-теста фронтенда
 uv run pytest tests/e2e -m e2e -v    # e2e против поднятого стека
 ```
