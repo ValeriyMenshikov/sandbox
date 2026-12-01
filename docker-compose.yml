@@ -7,6 +7,7 @@ services:
       - '8085:8085'   # sandbox surface
       - '5051:8085'   # dm surface — same container/port as sandbox surface
       - '50051:50051' # gRPC sandbox
+      - '5055:5055'   # gRPC dm account.AccountService
     environment:
       - KAFKA_URL=kafka:19092
       - DB_HOST=postgres

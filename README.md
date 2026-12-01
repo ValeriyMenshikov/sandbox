@@ -17,9 +17,10 @@ uv run pytest tests/e2e -m e2e -v    # e2e против поднятого ст�
 | Порт | Что |
 |---|---|
 | 5050 | фронтенд dm (`frontend/`): аккаунт, форум, профиль; игры, чаты, опросы, отзывы — заглушки |
-| 5051 | dm API `/v1/...`: account, login, fora, topics, forum comments, users |
+| 5051 | dm API `/v1/...`: account, login, fora, topics, forum comments, users; GraphQL `/graphql` |
 | 8085 | sandbox API: `register`, `users`, `auth`, `mail`, `accountV1` (= dm account), `accountV2`, `broker`, `admin`, `forum` (= dm forum) |
 | 50051 | gRPC: `account_proxy.AccountServiceProxy` (dm account.proto), `kafka.KafkaStreamService`, reflection |
+| 5055 | gRPC: dm's own `account.AccountService` (same logic as `account_proxy`), reflection |
 
 Контракты dm — `docs/contracts/`.
 

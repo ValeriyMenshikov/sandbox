@@ -9,6 +9,7 @@ from application import APP_MAP
 from application.dependency.fastapi_di import mount
 from application.grpc import GrpcServer
 from application.services.account.dm_app import dm_router
+from application.services.account.graphql import graphql_router
 from application.services.community.app import users_router
 from application.services.dm import problems
 from application.services.forum.app import forum_router
@@ -18,6 +19,7 @@ main_app = FastAPI()
 setup(main_app)
 problems.install(main_app)
 main_app.include_router(dm_router)
+main_app.include_router(graphql_router, prefix="/graphql")
 main_app.include_router(forum_router)
 main_app.include_router(users_router)
 

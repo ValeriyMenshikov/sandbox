@@ -1,0 +1,211 @@
+type AccountLoginResponse {
+  token: String
+  user: UserEnvelope
+}
+
+type AccountRegisterResponse {
+  id: UUID!
+  login: String
+}
+
+type AccountsResponse {
+  users: [User!]
+  paging: PagingResult
+}
+
+scalar Any
+
+enum BbParseMode {
+  COMMON
+  INFO
+  POST
+  CHAT
+}
+
+input ChangeEmailInput {
+  login: String
+  password: String
+  email: String
+}
+
+input ChangePasswordInput {
+  login: String
+  token: UUID
+  oldPassword: String
+  newPassword: String
+}
+
+enum ColorSchema {
+  MODERN
+  PALE
+  CLASSIC
+  CLASSIC_PALE
+  NIGHT
+}
+
+"""Date with time (isoformat)"""
+scalar DateTime
+
+type InfoBbText {
+  value: String
+  parseMode: BbParseMode!
+}
+
+input LoginCredentialsInput {
+  login: String
+  password: String
+  rememberMe: Boolean!
+}
+
+type LoginEvent {
+  login: String
+  timestamp: DateTime!
+}
+
+type Mutation {
+  registerAccount(registration: RegistrationInput): AccountRegisterResponse
+  activateAccount(activationToken: UUID!): UserEnvelope
+  changeAccountEmail(changeEmail: ChangeEmailInput): UserEnvelope
+  resetAccountPassword(resetPassword: ResetPasswordInput): UserEnvelope
+  changeAccountPassword(changePassword: ChangePasswordInput): UserEnvelope
+  updateAccount(accessToken: String, userData: UpdateUserInput): UserDetailsEnvelope
+  loginAccount(login: LoginCredentialsInput): AccountLoginResponse
+  logoutAccount(accessToken: String): MutationResult!
+  logoutAllAccount(accessToken: String): MutationResult!
+}
+
+enum MutationResult {
+  OK
+}
+
+input PagingQueryInput {
+  skip: Int
+  number: Int
+  size: Int
+}
+
+type PagingResult {
+  totalPagesCount: Int!
+  totalEntitiesCount: Int!
+  currentPage: Int!
+  pageSize: Int!
+  entityNumber: Int!
+}
+
+type PagingSettings {
+  postsPerPage: Int!
+  commentsPerPage: Int!
+  topicsPerPage: Int!
+  messagesPerPage: Int!
+  entitiesPerPage: Int!
+}
+
+input PagingSettingsInput {
+  postsPerPage: Int!
+  commentsPerPage: Int!
+  topicsPerPage: Int!
+  messagesPerPage: Int!
+  entitiesPerPage: Int!
+}
+
+type Query {
+  accountCurrent(accessToken: String): UserDetailsEnvelope
+  accounts(withInactive: Boolean!, paging: PagingQueryInput): AccountsResponse
+}
+
+type Rating {
+  enabled: Boolean!
+  quality: Int!
+  quantity: Int!
+}
+
+input RegistrationInput {
+  login: String
+  email: String
+  password: String
+}
+
+input ResetPasswordInput {
+  login: String
+  email: String
+}
+
+type Subscription {
+  userLogin: LoginEvent
+}
+
+scalar UUID
+
+input UpdateUserInput {
+  login: String
+  status: String
+  ratingDisabled: Boolean
+  name: String
+  location: String
+  icq: String
+  skype: String
+  info: String
+  settings: UserSettingsInput
+}
+
+type User {
+  login: String
+  roles: [UserRole!]
+  mediumPictureUrl: String
+  smallPictureUrl: String
+  status: String
+  rating: Rating
+  online: DateTime
+  name: String
+  location: String
+  registration: DateTime
+}
+
+type UserDetails {
+  login: String
+  roles: [UserRole!]
+  mediumPictureUrl: String
+  smallPictureUrl: String
+  status: String
+  rating: Rating
+  online: DateTime
+  name: String
+  location: String
+  registration: DateTime
+  icq: String
+  skype: String
+  originalPictureUrl: String
+  info: InfoBbText
+  settings: UserSettings
+}
+
+type UserDetailsEnvelope {
+  resource: UserDetails
+  metadata: Any
+}
+
+type UserEnvelope {
+  resource: User
+  metadata: Any
+}
+
+enum UserRole {
+  GUEST
+  PLAYER
+  ADMINISTRATOR
+  NANNY_MODERATOR
+  REGULAR_MODERATOR
+  SENIOR_MODERATOR
+}
+
+type UserSettings {
+  colorSchema: ColorSchema!
+  nannyGreetingsMessage: String
+  paging: PagingSettings
+}
+
+input UserSettingsInput {
+  colorSchema: ColorSchema!
+  nannyGreetingsMessage: String
+  paging: PagingSettingsInput
+}
