@@ -14,6 +14,7 @@ from application.services.community.app import users_router
 from application.services.dm import problems
 from application.services.forum.app import forum_router
 from application.services.notifications.realtime import RealtimeNotificationConsumer
+from application.services.search.app import search_router
 
 main_app = FastAPI()
 setup(main_app)
@@ -22,6 +23,7 @@ main_app.include_router(dm_router)
 main_app.include_router(graphql_router, prefix="/graphql")
 main_app.include_router(forum_router)
 main_app.include_router(users_router)
+main_app.include_router(search_router)
 
 for app_name, app in APP_MAP.items():
     mount(main_app, f"/{app_name}", app)

@@ -70,8 +70,7 @@ services:
       clickhouse:
         condition: service_healthy
 
-  # Consumers: `docker compose --profile consumers up`. search-indexer
-  # is not written yet (Фаза 5); the profile keeps the consumers out of a plain `up`.
+  # Consumers: `docker compose --profile consumers up`; the profile keeps them out of a plain `up`.
   consumer-mail:
     container_name: 'sandbox-consumer-mail'
     build: .
@@ -114,12 +113,20 @@ services:
     build: .
     profiles: ["consumers"]
     command: ["python", "-m", "application.consumers.search_indexer"]
+    # dm.search-engine -> OpenSearch `dm_search`; also serves dm's search gRPC (SearchEngine), host port 5052 as in dm.
+    ports:
+      - '5052:5052'
+    environment:
+      - OPENSEARCH_HOST=opensearch
+      - DB_HOST=postgres
+      - RABBIT_HOST=rabbitmq
     depends_on:
       rabbitmq:
         condition: service_healthy
       opensearch:
         condition: service_healthy
-    # Фаза 5: RMQ -> OpenSearch.
+      postgres:
+        condition: service_healthy
 
   consumer-notifications:
     container_name: 'sandbox-consumer-notifications'

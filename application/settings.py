@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     RABBIT_USER: str = "guest"
     RABBIT_PASSWORD: str = "guest"
 
+    OPENSEARCH_HOST: str = "opensearch"
+    OPENSEARCH_PORT: int = 9200
+
     WEB_URL: str = "http://localhost:5050/"
 
     # Auth-token key; dev-only default, set FERNET_KEY (`Fernet.generate_key()`) on a real deployment
