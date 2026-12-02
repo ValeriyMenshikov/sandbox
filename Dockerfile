@@ -14,4 +14,4 @@ RUN uv sync --frozen --no-dev
 
 COPY application /app/application
 
-CMD ["uvicorn", "application.main:main_app", "--host", "0.0.0.0", "--port", "8085", "--reload"]
+CMD ["uvicorn", "application.main:main_app", "--host", "0.0.0.0", "--port", "8085"]

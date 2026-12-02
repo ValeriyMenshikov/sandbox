@@ -33,8 +33,6 @@ uv run pytest tests/e2e -m e2e -v    # e2e против поднятого ст�
 | 5025 | Mailhog (письма) | http://localhost:5025; SMTP — 1025 |
 | 5601 | OpenSearch Dashboards | http://localhost:5601; сам OpenSearch — http://localhost:9200 (без авторизации) |
 | 8123 | ClickHouse, веб-консоль | http://localhost:8123/play, пользователь `default` без пароля, база `sandbox` |
-| 9001 | MinIO Console | http://localhost:9001, `minio` / `miniokey`; S3 API — 9000 |
-| 16686 | Jaeger UI | http://localhost:16686 |
 
 Базы напрямую: Postgres `localhost:5432` (`postgres` / `QAZWSX_EDC_2026`, база `dm3.5`), Mongo `localhost:27017`
 (без авторизации, база `sandbox`), Redis `localhost:6379`, Kafka `localhost:9092`, ZooKeeper `localhost:2181`.

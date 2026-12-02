@@ -6,7 +6,7 @@ install:
 
 run:
 	@echo "run server"
-	uv run uvicorn application.main:main_app --host 0.0.0.0 --port 85 --reload
+	uv run uvicorn application.main:main_app --host 0.0.0.0 --port 8085 --reload
 
 format:
 	@echo "format"
